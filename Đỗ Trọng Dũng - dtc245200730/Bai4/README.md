@@ -226,3 +226,39 @@ sealed record GraphqlResponse(Dictionary<string, object?>? Data, string[]? Error
 Giải thích: ba nấc đầu dừng trước khi chạm dữ liệu – sai tên trường bị từ chối ở bước Kiểm tra, đúng như "món không có trên thực đơn → từ chối". Phản hồi luôn có dạng `{ data, errors }`: lỗi thì `data = null` + mảng `errors` + mã 400, hợp lệ thì có `data` + mã 200. `HasErrors` chỉ để máy chủ chọn 200/400; khi chạy thử không có `[JsonIgnore]` thì JSON có thêm khóa `"hasErrors"` (thuộc tính public bị tuần tự hóa) – không thuộc chuẩn GraphQL nên em gắn `[JsonIgnore]`.
 
 Nấc 4 ở bước này vẫn trả **đủ 5 trường** dù chỉ hỏi `title` – chính là truy xuất thừa của REST. Bước 6 thêm bộ phân giải để sửa.
+
+### Bước 6: `ShapeBook` là bộ phân giải mức đối tượng, chỉ giữ lại khóa được hỏi
+
+![book-buoc6-shape](anh/book-buoc6-shape.png)
+
+```csharp
+// Nấc 4 của ExecuteQuery
+var shaped = books.Select(b => ShapeBook(b, requestedFields)).ToArray();
+return GraphqlResponse.FromData(new() { ["books"] = shaped });
+
+static Dictionary<string, object?> ShapeBook(Book book, List<string> fields)
+{
+    var shaped = new Dictionary<string, object?>();
+    foreach (var field in fields)
+    {
+        shaped[field] = field switch
+        {
+            "id" => book.Id,
+            "title" => book.Title,
+            "author" => book.Author,
+            "year" => book.Year,
+            "genre" => book.Genre,
+            _ => null
+        };
+    }
+    return shaped;
+}
+```
+
+```text
+{ books { title } }             → 200 {"data":{"books":[{"title":"C# in Depth"},{"title":"Designing Data-Intensive Applications"},...]},"errors":null}
+{ books { id title } }          → 200 {"data":{"books":[{"id":1,"title":"C# in Depth"},{"id":2,...},...]},"errors":null}
+{ books { genre title year } }  → 200 {"data":{"books":[{"genre":"Programming","title":"C# in Depth","year":2019},...]},"errors":null}
+```
+
+Thấy: so với bước 5, `{ books { title } }` giờ chỉ còn khóa `title`; thứ tự khóa trong JSON đúng thứ tự trường trong truy vấn (`genre`, `title`, `year`). Giải thích: mỗi nhánh `switch` là resolver của một trường – nơi nối tên camelCase của lược đồ (`title`) với thuộc tính PascalCase của C# (`book.Title`). `Dictionary<string, object?>` cho phép tạo đối tượng có số khóa thay đổi theo truy vấn (không thể dùng record cố định vì mỗi truy vấn một hình dạng); khóa nào có trong từ điển thì xuất hiện trong JSON, `author` không được hỏi thì **không có khóa** chứ không phải `null`. Nhánh `_ => null` không bao giờ chạy vì nấc 3 đã chặn trường lạ.

@@ -69,8 +69,29 @@ static GraphqlResponse ExecuteQuery(string? query, List<Book> books)
         return GraphqlResponse.FromError(
             $"Truong khong ho tro: {string.Join(", ", unsupported)}. Cac truong ho tro: {string.Join(", ", supportedFields)}");
 
-    // Nac 4: thuc thi. Tam tra nguyen cuon sach; buoc 6 them ShapeBook de chi giu truong duoc hoi.
-    return GraphqlResponse.FromData(new() { ["books"] = books });
+    // Nac 4: thuc thi - goi bo phan giai cho tung cuon, chi giu truong duoc hoi
+    var shaped = books.Select(b => ShapeBook(b, requestedFields)).ToArray();
+    return GraphqlResponse.FromData(new() { ["books"] = shaped });
+}
+
+// Bo phan giai (resolver) muc doi tuong: moi truong mot nhanh lay gia tri.
+// Dictionary -> JSON: khoa nao co trong tu dien thi xuat hien trong JSON; truong khong duoc hoi thi khong co khoa.
+static Dictionary<string, object?> ShapeBook(Book book, List<string> fields)
+{
+    var shaped = new Dictionary<string, object?>();
+    foreach (var field in fields)
+    {
+        shaped[field] = field switch
+        {
+            "id" => book.Id,
+            "title" => book.Title,
+            "author" => book.Author,
+            "year" => book.Year,
+            "genre" => book.Genre,
+            _ => null
+        };
+    }
+    return shaped;
 }
 
 // Doc danh sach truong trong "books { ... }".
