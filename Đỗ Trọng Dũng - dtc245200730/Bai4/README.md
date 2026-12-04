@@ -649,3 +649,40 @@ Loi 400: Truong khong ho tro: score.
 ```
 
 Thấy: ba khối kết quả từ cùng một URL. Giải thích: `SendGraphqlQueryAsync` giống hệt `SendQueryAsync` của BookGraphql – máy khách GraphQL nào cũng chỉ là "gửi văn bản truy vấn, đọc `data`/`errors`". Muốn màn hình mới chỉ cần viết truy vấn mới ở máy khách, máy chủ không phải thêm URL nào (tránh phình điểm cuối như `/api/assignments/summary`, `/api/assignments/dashboard`).
+
+### Bước 7: đo byte REST và GraphQL cho cùng màn hình danh sách (+ BT3 gọi 10 lần)
+
+![edu-buoc7-dobyte](anh/edu-buoc7-dobyte.png)
+
+Máy khách gọi thêm `GET /api/assignments` (REST kiểu Bài 2, máy chủ quyết định hình dạng) và `POST /graphql` với đúng `compactQuery` của màn hình danh sách, rồi đếm byte thân phản hồi:
+
+```csharp
+var restBytes = (await http.GetByteArrayAsync("/api/assignments")).Length;
+var graphqlResponse = await http.PostAsJsonAsync("/graphql", new GraphqlRequest(compactQuery));
+var graphqlBytes = (await graphqlResponse.Content.ReadAsByteArrayAsync()).Length;
+```
+
+Bài tập 3 làm luôn ở đây: gọi mỗi kiểu 10 lần cho màn hình chỉ cần `id`, `title`, cộng tổng byte và bấm giờ bằng `Stopwatch` (gọi làm nóng 1 lần trước để không tính thời gian JIT và mở kết nối).
+
+```text
+So sanh kich thuoc phan hoi cho man hinh danh sach
+REST    GET  /api/assignments : 576 byte (du moi truong)
+GraphQL POST /graphql         : 189 byte (id, title, isOpen)
+=> GraphQL nhe hon REST 67%
+
+Bai tap 3 - goi 10 lan cho man hinh (id, title)
+REST    GET  /api/assignments : tong  5760 byte,    1.5 ms
+GraphQL POST /graphql         : tong  1460 byte,    2.3 ms
+=> Byte REST / GraphQL = 3.9 lan
+```
+
+| | Slide | Máy em | Vì sao khác |
+| --- | --- | --- | --- |
+| REST `GET /api/assignments` | 596 byte | 576 byte | Câu mô tả bài tập mẫu của em khác slide vài ký tự; cấu trúc giống nhau (đủ `description`, `dueDate`, mảng `submissions`). |
+| GraphQL `id title isOpen` | 207 byte | 189 byte | Slide còn khóa `,"hasErrors":false` (18 byte). Em đã gắn `[JsonIgnore]` cho `HasErrors` ở Bước 4 vì khóa này không thuộc chuẩn GraphQL, nên 189 + 18 = 207, khớp đúng slide. |
+
+Thấy: cùng một màn hình, GraphQL chỉ tốn khoảng 1/3 số byte của REST; gọi 10 lần thì REST tải 5760 byte, GraphQL 1460 byte (gấp 3,9 lần). Giải thích:
+
+- REST trả **mọi trường** kể cả `description` dài và cả mảng `submissions` mà màn hình danh sách không dùng: đây là *over-fetching*. GraphQL để máy khách chọn trường nên phần thừa không đi qua mạng.
+- 189 byte vẫn còn `"errors":null` (14 byte) do `record GraphqlResponse` luôn ghi cả hai khóa; chuẩn GraphQL cho phép bỏ hẳn `errors` khi không có lỗi, có thể thêm `JsonIgnoreCondition.WhenWritingNull` nếu muốn gọn hơn nữa.
+- Thời gian: trên `localhost` cả hai chỉ vài phần mười ms mỗi lần và **chạy mỗi lần ra một số khác** (lần chạy thử trước được 2,9 ms và 2,2 ms). GraphQL không nhanh hơn trên máy em vì máy chủ còn phải đọc thân POST và chạy Regex. Lợi ích thật của GraphQL là **ít byte hơn**, thấy rõ khi mạng chậm như điện thoại 3G/4G, chứ không phải CPU máy chủ.
