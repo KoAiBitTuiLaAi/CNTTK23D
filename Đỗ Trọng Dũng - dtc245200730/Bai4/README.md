@@ -501,3 +501,42 @@ GET  /graphql  => 405
 ```
 
 Thấy: `GET /` → 200; `POST /graphql` đã đi tới executor (trả 400 với `errors` – đúng hình dạng `{ data, errors }`); `GET /graphql` → 405. Giải thích: executor được tạo một lần ngoài lambda và dùng lại cho mọi yêu cầu, dữ liệu nằm trong executor (`_assignments`). `Program.cs` chỉ còn lo HTTP (nhận, chọn 200/400), còn việc GraphQL chuyển sang lớp riêng – khác BookGraphql (hàm `static` trong `Program.cs`). `GraphqlRequest`, `GraphqlResponse` đặt chung tệp với executor vì đó là hợp đồng vào/ra của nó; `HasErrors` có `[JsonIgnore]` như BookGraphql.
+
+### Bước 4: `Execute` kiểm tra 3 nấc; danh sách trường hỗ trợ đóng vai lược đồ thu nhỏ
+
+![edu-buoc4-kiemtra](anh/edu-buoc4-kiemtra.png)
+
+```csharp
+private static readonly string[] SupportedAssignmentFields =
+[
+    "id", "title", "description", "dueDate",
+    "isOpen", "submissionCount"
+];
+
+public GraphqlResponse Execute(string? query)
+{
+    if (string.IsNullOrWhiteSpace(query))                                    // nấc 1
+        return GraphqlResponse.FromError("Truy van GraphQL khong duoc rong.");
+
+    var requestedFields = ParseAssignmentFields(query);                      // nấc 2
+    if (requestedFields.Count == 0)
+        return GraphqlResponse.FromError("Truy van can co dang: query { assignments { id title } }.");
+
+    var unsupportedFields = requestedFields
+        .Except(SupportedAssignmentFields, StringComparer.Ordinal)
+        .ToArray();
+    if (unsupportedFields.Length > 0)                                        // nấc 3
+        return GraphqlResponse.FromError($"Truong khong ho tro: {string.Join(", ", unsupportedFields)}.");
+
+    return GraphqlResponse.FromData(new() { ["assignments"] = _assignments }); // tạm, bước 5 định hình
+}
+```
+
+| Nấc | Truy vấn | Kết quả thật |
+|---|---|---|
+| 1 | `"  "` (chỉ dấu cách) | 400 `Truy van GraphQL khong duoc rong.` |
+| 2 | `{ assignment(id: 1) { title } }` | 400 `Truy van can co dang: query { assignments { id title } }.` |
+| 3 | `{ assignments { id score } }` | 400 `Truong khong ho tro: score.` |
+| qua 3 nấc | `{ assignments { id title } }` | 200 nhưng vẫn đủ mọi thuộc tính + `submissions` (chưa định hình) |
+
+Giải thích: máy chủ vẫn giữ quyền kiểm soát hợp đồng – máy khách được chọn trường nhưng chỉ trong 6 tên của `SupportedAssignmentFields`, không thể đọc tùy ý bộ nhớ của API. `.Except(..., StringComparer.Ordinal)` là phép trừ tập hợp (trường được hỏi trừ trường hỗ trợ), gọn hơn `.Where(!Contains)` của BookGraphql. `IsNullOrWhiteSpace` nên chuỗi chỉ có dấu cách cũng bị chặn ở nấc 1. `ParseAssignmentFields` giống hệt `ParseBookFields`, chỉ đổi `books` thành `assignments` trong Regex. Truy vấn hợp lệ hiện vẫn trả đủ dữ liệu – bước 5 thêm bộ phân giải.
