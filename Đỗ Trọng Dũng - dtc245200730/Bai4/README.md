@@ -584,3 +584,68 @@ Thấy: cùng URL, hai truy vấn cho hai hình dạng JSON – màn hình danh 
 - **Đọc thẳng**: `id`, `title`, `description`, `isOpen` trả thuộc tính có sẵn.
 - **Định dạng**: `dueDate` đổi `DateOnly` → chuỗi `"2026-03-15"` cho khớp kiểu `String` của lược đồ.
 - **Tính ra**: `submissionCount` đếm `Submissions.Count` – trường không có trong record. Máy khách không cần nhận cả mảng `submissions` rồi tự đếm, nên bảng điều khiển nhận ít byte hơn hẳn REST.
+
+### Bước 6: máy khách gửi hai truy vấn cho hai màn hình, cộng một truy vấn lỗi
+
+![edu-buoc6-client](anh/edu-buoc6-client.png)
+
+```csharp
+var compactQuery = """
+query {
+  assignments {
+    id
+    title
+    isOpen
+  }
+}
+""";                                     // danh sách cho sinh viên
+
+var dashboardQuery = """
+query {
+  assignments {
+    id
+    title
+    dueDate
+    submissionCount
+  }
+}
+""";                                     // bảng điều khiển giảng viên
+
+var invalidQuery = """
+query {
+  assignments {
+    id
+    score
+  }
+}
+""";                                     // thử xử lý lỗi
+
+await SendGraphqlQueryAsync(http, "Truy van gon cho danh sach bai tap", compactQuery);
+await SendGraphqlQueryAsync(http, "Truy van cho bang dieu khien giang vien", dashboardQuery);
+await SendGraphqlQueryAsync(http, "Truy van loi - truong khong ho tro", invalidQuery);
+```
+
+```text
+Truy van gon cho danh sach bai tap
+{
+  "assignments": [
+    {"id":1,"title":"Bai tap REST API","isOpen":true},
+    {"id":2,"title":"Bai tap SignalR","isOpen":true},
+    {"id":3,"title":"Bai tap GraphQL","isOpen":false}
+  ]
+}
+
+Truy van cho bang dieu khien giang vien
+{
+  "assignments": [
+    {"id":1,"title":"Bai tap REST API","dueDate":"2026-03-15","submissionCount":2},
+    {"id":2,"title":"Bai tap SignalR","dueDate":"2026-04-05","submissionCount":1},
+    {"id":3,"title":"Bai tap GraphQL","dueDate":"2026-04-26","submissionCount":0}
+  ]
+}
+
+Truy van loi - truong khong ho tro
+Loi 400: Truong khong ho tro: score.
+```
+
+Thấy: ba khối kết quả từ cùng một URL. Giải thích: `SendGraphqlQueryAsync` giống hệt `SendQueryAsync` của BookGraphql – máy khách GraphQL nào cũng chỉ là "gửi văn bản truy vấn, đọc `data`/`errors`". Muốn màn hình mới chỉ cần viết truy vấn mới ở máy khách, máy chủ không phải thêm URL nào (tránh phình điểm cuối như `/api/assignments/summary`, `/api/assignments/dashboard`).
