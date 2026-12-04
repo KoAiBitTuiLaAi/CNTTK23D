@@ -27,9 +27,20 @@ var books = new List<Book>
 
 app.Logger.LogInformation("Da nap {Count} cuon sach vao bo nho.", books.Count);
 
-app.MapGet("/", () => "Hello World!");
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "BookGraphqlApi",
+    graphqlEndpoint = "/graphql"
+}));
+
+// Mot diem cuoi duy nhat cho moi truy van (khong co /api/books, /api/books/{id}...)
+// Tam thoi tra lai chinh yeu cau de kiem tra model binding; buoc 5 thay bang ExecuteQuery.
+app.MapPost("/graphql", (GraphqlRequest request) => Results.Ok(request));
 
 app.Run();
+
+// Hop dong than yeu cau: { "query": "..." } (khoa "query" khop thuoc tinh Query, khong phan biet hoa thuong)
+record GraphqlRequest(string Query);
 
 // Kieu du lieu C# - cai dat cua type Book trong SDL
 // id: ID! -> int Id, title: String! -> string Title, author: String! -> string Author,

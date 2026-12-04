@@ -96,3 +96,37 @@ info: Microsoft.Hosting.Lifetime[14]
 ```
 
 Thấy: máy chủ chạy cổng 5200, log báo đã nạp 5 cuốn sách. Giải thích: SDL là hợp đồng độc lập ngôn ngữ (`!` = không rỗng, `[Book!]!` = danh sách không null, phần tử cũng không null, có thể rỗng); `record Book` là cài đặt phía máy chủ. Tên trường trong truy vấn viết camelCase (`title`), thuộc tính C# viết PascalCase (`Title`) – bước 6 sẽ nối hai bên bằng `switch`. `List<Book>` trong bộ nhớ thay cho CSDL. `type Query` là cửa vào duy nhất cho thao tác đọc: máy khách chỉ hỏi được `books`.
+
+### Bước 3: một điểm cuối duy nhất `MapPost("/graphql")` nhận mọi truy vấn
+
+![book-buoc3-diemcuoi](anh/book-buoc3-diemcuoi.png)
+
+```csharp
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "BookGraphqlApi",
+    graphqlEndpoint = "/graphql"
+}));
+
+// Tam thoi tra lai chinh yeu cau de kiem tra model binding; buoc 5 thay bang ExecuteQuery.
+app.MapPost("/graphql", (GraphqlRequest request) => Results.Ok(request));
+
+record GraphqlRequest(string Query);
+```
+
+```text
+> curl.exe http://localhost:5200/
+{"service":"BookGraphqlApi","graphqlEndpoint":"/graphql"}
+
+> curl.exe --% -i -X POST http://localhost:5200/graphql -H "Content-Type: application/json" -d "{\"query\":\"query { books { id title } }\"}"
+HTTP/1.1 200 OK
+{"query":"query { books { id title } }"}
+
+> curl.exe -i http://localhost:5200/graphql
+HTTP/1.1 405 Method Not Allowed
+Allow: POST
+```
+
+Thấy: `GET /` → 200 thông tin dịch vụ; `POST /graphql` → 200 trả lại đúng văn bản truy vấn; `GET /graphql` → 405. Giải thích: GraphQL chỉ có MỘT URL (so với Bài 2: không có `/api/books`, `/api/books/{id}`…). ASP.NET Core tự đọc thân JSON `{ "query": "…" }` thành `record GraphqlRequest` (model binding, khóa `query` khớp thuộc tính `Query` không phân biệt hoa thường). Chưa có `ExecuteQuery` nên tạm trả `Results.Ok(request)` như slide gợi ý. Chỉ ánh xạ `MapPost` nên GET bị 405 kèm header `Allow: POST`.
+
+> Ghi chú máy em: trong PATH có `curl.exe` của msys2 (devkitPro) đứng trước curl của Windows, bản đó làm mất thân `-d`. Em gọi curl của Windows (`C:\Windows\System32\curl.exe`) và thêm `--%` để PowerShell 5.1 truyền nguyên chuỗi JSON có dấu cách.
