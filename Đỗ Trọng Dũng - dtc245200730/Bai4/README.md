@@ -7,6 +7,7 @@ Thư mục `Bai4` gồm hai solution, không dùng gói NuGet GraphQL nào (tự
 | Solution | Project | Cổng | Vai trò |
 |---|---|---|---|
 | `BookGraphql` | `BookGraphql.Api`, `BookGraphql.Client` | 5200 | Ví dụ cơ bản: `POST /graphql`, truy vấn `books { ... }` chọn trường |
+| `GraphqlSubmissionSystem` | `Submission.GraphqlApi`, `Submission.GraphqlClient` | 5000 | EduSubmit: `POST /graphql` cho danh sách bài tập + `GET /api/assignments` kiểu REST để so sánh |
 
 ```text
 Bai4/
@@ -17,6 +18,9 @@ Bai4/
     ├── requests.http             (11 ca: 200, 400, 405, 415)
     ├── kiem-tra-requests.ps1     (chạy lại các ca của requests.http bằng curl, in mã thật)
     └── src/BookGraphql.Api, src/BookGraphql.Client
+└── GraphqlSubmissionSystem/
+    ├── GraphqlSubmissionSystem.slnx
+    └── src/Submission.GraphqlApi, src/Submission.GraphqlClient
 ```
 
 ### Cách chạy
@@ -385,3 +389,30 @@ Khong goi duoc may chu: No connection could be made because the target machine a
 | Tắt máy chủ rồi chạy máy khách | Máy khách sập | Không sập, in `Khong goi duoc may chu: ... actively refused it. (localhost:5200)` cho cả 3 truy vấn | Hai tiến trình độc lập (Bài 1); máy khách bắt `HttpRequestException` ở bước 1 "gửi được không?" |
 
 Hai dự đoán sai (GET → 405, thiếu Content-Type → 415) cho thấy lỗi có thể xảy ra **trước** bộ thực thi GraphQL: tầng định tuyến và model binding của ASP.NET Core trả mã HTTP riêng, không có thân `{ data, errors }`. Vì vậy máy khách phải đọc mã trạng thái trước, không giả định thân luôn là JSON.
+
+---
+
+## Phần 2 – EduSubmit GraphQL (`GraphqlSubmissionSystem`)
+
+### Bước 1: tạo solution `GraphqlSubmissionSystem`, hai project
+
+![edu-buoc1-build](anh/edu-buoc1-build.png)
+
+```powershell
+mkdir GraphqlSubmissionSystem; cd GraphqlSubmissionSystem
+dotnet new sln -n GraphqlSubmissionSystem
+dotnet new web -n Submission.GraphqlApi -o src/Submission.GraphqlApi
+dotnet new console -n Submission.GraphqlClient -o src/Submission.GraphqlClient
+dotnet sln add src/Submission.GraphqlApi/Submission.GraphqlApi.csproj
+dotnet sln add src/Submission.GraphqlClient/Submission.GraphqlClient.csproj
+dotnet new gitignore
+dotnet build
+```
+
+```text
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+```
+
+Thấy: build 2 project không lỗi. Giải thích: giữ đúng tên theo giáo trình (`GraphqlSubmissionSystem`, `Submission.GraphqlApi`, `Submission.GraphqlClient`) để đối chiếu Mã nguồn 4.3–4.5. Khác BookGraphql: bộ thực thi sẽ nằm trong lớp riêng `SimpleGraphqlExecutor.cs` cạnh `Program.cs` (các tệp `.cs` cùng project tự được biên dịch chung). Cổng 5000 như EduSubmit Bài 2, 3 (đặt trong `launchSettings.json`), nên phải tắt máy chủ Bài 3 nếu còn chạy.
