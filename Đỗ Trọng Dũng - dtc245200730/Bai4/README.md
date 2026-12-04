@@ -12,15 +12,18 @@ Thư mục `Bai4` gồm hai solution, không dùng gói NuGet GraphQL nào (tự
 ```text
 Bai4/
 ├── README.md                     (nhật ký – file này)
+├── docs/bai4.md                  (tóm tắt tiến trình theo commit + bảng thí nghiệm)
 ├── anh/                          (ảnh chụp kết quả từng bước)
-└── BookGraphql/
-    ├── BookGraphql.slnx
-    ├── requests.http             (11 ca: 200, 400, 405, 415)
-    ├── kiem-tra-requests.ps1     (chạy lại các ca của requests.http bằng curl, in mã thật)
-    └── src/BookGraphql.Api, src/BookGraphql.Client
+├── BookGraphql/
+│   ├── BookGraphql.slnx
+│   ├── requests.http             (11 ca: 200, 400, 405, 415)
+│   ├── kiem-tra-requests.ps1     (chạy lại các ca của requests.http bằng curl, in mã thật)
+│   └── src/BookGraphql.Api, src/BookGraphql.Client
 └── GraphqlSubmissionSystem/
     ├── GraphqlSubmissionSystem.slnx
-    └── src/Submission.GraphqlApi, src/Submission.GraphqlClient
+    ├── requests.http             (15 ca: 200, 400, 405, 415, có BT1 maxPoints)
+    ├── kiem-tra-requests.ps1     (chạy lại 15 ca bằng curl, in mã thật)
+    └── src/Submission.GraphqlApi (Program.cs + SimpleGraphqlExecutor.cs), src/Submission.GraphqlClient
 ```
 
 ### Cách chạy
@@ -31,9 +34,15 @@ cd BookGraphql
 dotnet run --project src/BookGraphql.Api --urls http://localhost:5200
 dotnet run --project src/BookGraphql.Client -- http://localhost:5200
 .\kiem-tra-requests.ps1                       # chạy các ca requests.http
+
+# EduSubmit GraphQL – cổng 5000 (tắt máy chủ Bài 3 nếu còn chạy)
+cd ..\GraphqlSubmissionSystem
+dotnet run --project src/Submission.GraphqlApi
+dotnet run --project src/Submission.GraphqlClient -- http://localhost:5000   # 3 truy vấn + đo byte + BT3
+.\kiem-tra-requests.ps1                       # 15 ca requests.http
 ```
 
-Máy chủ nhận cổng qua `--urls` (mặc định trong `launchSettings.json`: 5200); máy khách nhận URL máy chủ qua tham số dòng lệnh đầu tiên.
+Máy chủ nhận cổng qua `--urls` (mặc định trong `launchSettings.json`: BookGraphql 5200, EduSubmit 5000); máy khách nhận URL máy chủ qua tham số dòng lệnh đầu tiên.
 
 ---
 
@@ -394,6 +403,36 @@ Hai dự đoán sai (GET → 405, thiếu Content-Type → 415) cho thấy lỗi
 
 ## Phần 2 – EduSubmit GraphQL (`GraphqlSubmissionSystem`)
 
+### Thiết kế: trả lời 5 câu hỏi trước khi gõ dòng code đầu tiên
+
+| # | Câu hỏi | Trả lời cho EduSubmit |
+|---|---|---|
+| ① | Trường nào? | Danh sách cho sinh viên (điện thoại): `id, title, isOpen`. Bảng điều khiển giảng viên: `id, title, dueDate, submissionCount`. |
+| ② | Kiểu, quan hệ? | `Assignment { id, title, description, dueDate, isOpen, submissionCount }` (BT1 thêm `maxPoints`); một `Assignment` có nhiều `Submission { studentCode, status }` (quan hệ 1–n). |
+| ③ | Điểm vào? | `Query.assignments`, không tham số (bản giáo trình); mọi truy vấn đi qua một URL `POST /graphql`. |
+| ④ | Resolver? | `id, title, description, isOpen` (và `maxPoints`) đọc thẳng thuộc tính; `dueDate` định dạng `DateOnly` → chuỗi `yyyy-MM-dd`; `submissionCount` tính ra bằng cách đếm `Submissions.Count`. |
+| ⑤ | Lỗi? | Truy vấn rỗng, sai dạng, trường không hỗ trợ → 400 + `errors`; hợp lệ → 200 + `data`. Sai phương thức, thiếu `Content-Type` bị ASP.NET Core chặn trước bộ thực thi: 405, 415. |
+
+Viết thành lược đồ SDL (hợp đồng mà bước 4 thu nhỏ thành mảng `SupportedAssignmentFields`):
+
+```graphql
+type Assignment {
+  id: ID!
+  title: String!
+  description: String!
+  dueDate: String!        # yyyy-MM-dd
+  isOpen: Boolean!
+  submissionCount: Int!   # resolver tính ra, không có sẵn trong record
+  maxPoints: Int!         # BT1
+}
+
+type Query {
+  assignments: [Assignment!]!
+}
+```
+
+Các bước dưới đây làm theo đúng 5 câu trả lời này: bước 2 hiện thực ②, bước 3 là ③, bước 4 là ⑤, bước 5 là ④, bước 6 dùng ① làm hai truy vấn của máy khách.
+
 ### Bước 1: tạo solution `GraphqlSubmissionSystem`, hai project
 
 ![edu-buoc1-build](anh/edu-buoc1-build.png)
@@ -686,3 +725,138 @@ Thấy: cùng một màn hình, GraphQL chỉ tốn khoảng 1/3 số byte của
 - REST trả **mọi trường** kể cả `description` dài và cả mảng `submissions` mà màn hình danh sách không dùng: đây là *over-fetching*. GraphQL để máy khách chọn trường nên phần thừa không đi qua mạng.
 - 189 byte vẫn còn `"errors":null` (14 byte) do `record GraphqlResponse` luôn ghi cả hai khóa; chuẩn GraphQL cho phép bỏ hẳn `errors` khi không có lỗi, có thể thêm `JsonIgnoreCondition.WhenWritingNull` nếu muốn gọn hơn nữa.
 - Thời gian: trên `localhost` cả hai chỉ vài phần mười ms mỗi lần và **chạy mỗi lần ra một số khác** (lần chạy thử trước được 2,9 ms và 2,2 ms). GraphQL không nhanh hơn trên máy em vì máy chủ còn phải đọc thân POST và chạy Regex. Lợi ích thật của GraphQL là **ít byte hơn**, thấy rõ khi mạng chậm như điện thoại 3G/4G, chứ không phải CPU máy chủ.
+
+### Bước 8: BT1 `maxPoints`, `requests.http` 15 ca, phá thử, giải thích thiết kế
+
+#### BT1 – thêm trường `maxPoints`
+
+![edu-buoc8-bt1](anh/edu-buoc8-bt1.png)
+
+Thêm một trường chỉ sửa 4 chỗ, tất cả ở máy chủ:
+
+```csharp
+// Program.cs – record và dữ liệu mẫu (bài tập 3 chỉ 5 điểm)
+record Assignment(int Id, string Title, string Description, DateOnly DueDate,
+    bool IsOpen, int MaxPoints, List<Submission> Submissions);
+new(Id: 1, ..., IsOpen: true, MaxPoints: 10, ...)      // bài 2: 10, bài 3: 5
+
+// SimpleGraphqlExecutor.cs – lược đồ thu nhỏ và resolver
+"isOpen", "submissionCount", "maxPoints"
+"maxPoints" => assignment.MaxPoints,
+```
+
+```text
+{"data":{"assignments":[{"id":1,"title":"Bai tap REST API","maxPoints":10},{"id":2,"title":"Bai tap SignalR","maxPoints":10},{"id":3,"title":"Bai tap GraphQL","maxPoints":5}]},"errors":null}
+=> HTTP 200
+GET /api/assignments: 620 byte (truoc BT1: 576)
+
+REST    GET  /api/assignments : 620 byte (du moi truong)
+GraphQL POST /graphql         : 189 byte (id, title, isOpen)
+=> GraphQL nhe hon REST 70%
+REST    GET  /api/assignments : tong  6200 byte,    2.0 ms
+GraphQL POST /graphql         : tong  1460 byte,    2.5 ms
+=> Byte REST / GraphQL = 4.2 lan
+```
+
+Thấy: `{ assignments { id title maxPoints } }` trả 200 với 10 / 10 / 5. Máy khách không sửa dòng nào vẫn chạy y như bước 7. Nhưng REST tăng từ 576 lên **620 byte** (mỗi bài thêm `"maxPoints":10,` khoảng 15 byte), còn GraphQL cho màn hình danh sách vẫn **189 byte**. Giải thích: với REST, trường mới đi tới **mọi** máy khách kể cả màn hình không cần nó; với GraphQL, trường mới chỉ được gửi khi có truy vấn hỏi tới. API càng thêm trường thì khoảng cách càng lớn: tỉ lệ BT3 tăng từ 3,9 lên 4,2 lần (slide đo được 4,7 lần vì dữ liệu mẫu giáo trình dài hơn, REST 6 840 byte).
+
+#### `requests.http` – 15 ca, chạy lại bằng `kiem-tra-requests.ps1`
+
+![edu-buoc8-requests](anh/edu-buoc8-requests.png)
+
+| # | Ca | Mong đợi | Thật |
+|---|---|---|---|
+| 1 | `GET /` | 200 | 200 `{"service":"EduSubmitGraphqlApi","graphqlEndpoint":"/graphql","restEndpoint":"/api/assignments"}` |
+| 2 | `assignments { id title isOpen }` | 200 | 200, mỗi bài 3 khóa |
+| 3 | `assignments { id title dueDate submissionCount }` nhiều dòng | 200 | 200, `submissionCount` 2 / 1 / 0 |
+| 4 | BT1 `assignments { id title maxPoints }` | 200 | 200, `maxPoints` 10 / 10 / 5 |
+| 5 | `assignments { id score }` | 400 | 400 `Truong khong ho tro: score.` |
+| 6 | `"query": ""` | 400 | 400 `Truy van GraphQL khong duoc rong.` |
+| 7 | `assignments { Title }` | 400 | 400 `Truong khong ho tro: Title.` |
+| 8 | POST thiếu `Content-Type` | 415 | 415 |
+| 9 | `assignments { title submissions { status } }` | 400 | 400 `Truy van can co dang...` |
+| 10 | `assignment(id: 1) { title }` | 400 | 400 `Truy van can co dang...` |
+| 11 | `assignments { id id title }` | 200 | 200, `id` chỉ một lần |
+| 12 | `query { banana { id } assignments { id } }` | 200 | 200 `{"assignments":[{"id":1},{"id":2},{"id":3}]}` |
+| 13 | `GET /graphql?query=...` | 405 | 405 |
+| 14 | Thân `{ "q": "..." }` | 400 | 400 `Truy van GraphQL khong duoc rong.` |
+| 15 | REST `GET /api/assignments` | 200 | 200, đủ mọi trường + mảng `submissions` |
+
+```text
+Ket qua: dat 15/15 ca
+```
+
+7 ca theo tiêu chí chấm (GET /, 2 truy vấn hợp lệ, trường lạ, rỗng, sai hoa thường, thiếu Content-Type) là ca 1, 2, 3, 5, 6, 7, 8; ca 4 là BT1; ca 9–14 là các thao tác phá thử của slide; ca 15 là REST để so sánh.
+
+#### Phá thử – tắt máy chủ rồi chạy máy khách
+
+![edu-buoc8-maychutat](anh/edu-buoc8-maychutat.png)
+
+```text
+Truy van gon cho danh sach bai tap
+----------------------------------
+Khong goi duoc may chu: No connection could be made because the target machine actively refused it. (localhost:5000)
+...
+Bai tap 3 - goi 10 lan cho man hinh (id, title)
+-----------------------------------------------
+Khong goi duoc may chu: No connection could be made because the target machine actively refused it. (localhost:5000)
+```
+
+#### Bảng phá thử EduSubmit GraphQL
+
+| Thao tác | Dự đoán của em | Kết quả thật (đã chạy) | Giải thích |
+|---|---|---|---|
+| `{ assignments { Title } }` | 400, báo trường không hỗ trợ | 400 `Truong khong ho tro: Title.` | So sánh `StringComparer.Ordinal`: tên trường phân biệt hoa thường |
+| `{ assignments { title submissions { status } } }` | 400 `Truong khong ho tro: submissions` | 400 **`Truy van can co dang...`** | Rơi ở nấc 2 chứ không tới nấc 3: Regex `[A-Za-z\s]+?` gặp `{` lồng bên trong nên không khớp `assignments { … }`. Truy vấn lồng là BT2, cần bộ phân tích đệ quy |
+| `{ assignment(id: 1) { title } }` | 400 | 400 `Truy van can co dang...` | Chưa hỗ trợ argument; `assignment` thiếu `s` nên Regex không tìm thấy |
+| `{ assignments { id id title } }` | 200, `id` một lần (đã gặp ở BookGraphql) | 200, `id` chỉ một lần | `Distinct` bỏ trường trùng |
+| `query { banana { id } assignments { id } }` | 400 vì `banana` không có trong lược đồ | **200**, `banana` bị bỏ qua im lặng | Regex chỉ tìm đoạn `assignments { … }` ở bất kỳ đâu trong chuỗi, không phân tích cả câu truy vấn, nên trường gốc lạ lọt qua. Thư viện thật kiểm tra toàn bộ cây theo lược đồ và báo lỗi `banana`: lý do nên dùng thư viện thật |
+| POST thiếu `Content-Type` | 415 (đã gặp ở BookGraphql) | 415 | Model binding thân JSON cần `application/json`, bị chặn trước hàm xử lý |
+| `GET /graphql?query=...` | 405 | 405 | Chỉ ánh xạ `MapPost`. Chuẩn GraphQL qua HTTP cho phép GET cho truy vấn đọc, nhưng bản tự viết không làm |
+| Thân `{ "q": "…" }` | 400 | 400 `Truy van GraphQL khong duoc rong.` | Sai tên khóa → `Query = null` → nấc 1 |
+| Tắt máy chủ rồi chạy máy khách | Không sập (BookGraphql đã thử) | Không sập, cả 5 khối in `Khong goi duoc may chu` (mất khoảng 20 giây vì mỗi lần thử kết nối bị từ chối) | Cả `SendGraphqlQueryAsync` lẫn hai hàm đo byte đều bắt `HttpRequestException` |
+
+Hai dự đoán sai (truy vấn lồng, `banana`) cùng một nguyên nhân: bộ thực thi tự viết **không phân tích cú pháp** mà chỉ dùng Regex tìm một mẫu, nên lỗi báo sai nấc (nested) hoặc không báo lỗi (`banana`). Đây là giới hạn của bản học tập, không nên đưa lên sản phẩm.
+
+#### Vì sao `Dictionary<string, object?>` ở máy chủ và `JsonElement` ở máy khách?
+
+- **Máy chủ – `Dictionary<string, object?>`:** hình dạng mỗi bài tập do truy vấn quyết định lúc chạy (2, 3, 4… khóa). Record `Assignment` có thuộc tính cố định, nếu trả thẳng thì luôn ghi đủ trường (hoặc ghi `null`), sai tinh thần "chỉ trả cái được hỏi". Từ điển chỉ chứa khóa của trường được hỏi; System.Text.Json ghi từ điển thành đối tượng JSON với đúng các khóa đó, đúng thứ tự trường trong truy vấn. Giá trị là `object?` vì mỗi trường một kiểu (`int`, `string`, `bool`).
+- **Máy khách – `JsonElement`:** cũng không có DTO cố định: cùng `POST /graphql`, `compactQuery` và `dashboardQuery` trả hai hình dạng khác nhau. `JsonElement` giữ nguyên cây JSON, cần khóa nào thì đọc khóa đó (`EnumerateObject`, `GetProperty`). Kiểu `JsonElement?` vì khi lỗi thì `data` là `null`.
+- **Đối xứng:** `Dictionary` ghi JSON động ↔ `JsonElement` đọc JSON động. Cái giá là mất kiểm tra kiểu lúc biên dịch: gõ sai tên khóa chỉ phát hiện khi chạy. Ứng dụng thật thường viết mỗi màn hình một DTO, hoặc dùng công cụ sinh mã kiểu mạnh từ lược đồ.
+
+#### REST hay GraphQL cho EduSubmit?
+
+Em chọn **giữ REST làm lõi và thêm GraphQL cho các màn hình đọc tổng hợp**, không bỏ REST:
+
+- **REST cho thao tác cốt lõi:** nộp bài, tạo/sửa bài tập, đổi trạng thái chấm. Các thao tác ghi này có URL và mã HTTP rõ ràng (201, 404, 409 như Bài 2), dễ phân quyền theo đường dẫn, dễ cache `GET`. Trạng thái lượt nộp theo thời gian thực vẫn do SignalR (Bài 3) đẩy.
+- **GraphQL cho màn hình nhiều hình dạng:** danh sách trên điện thoại chỉ cần 3 trường; bảng điều khiển giảng viên cần `submissionCount`, tỉ lệ đã chấm, sinh viên trễ hạn (BT4). Một truy vấn thay cho nhiều lần `GET` (chống truy xuất thiếu), không tải `description`, `submissions` thừa (chống truy xuất thừa: 620 so với 189 byte đo ở trên).
+- **Cái giá của GraphQL:** chỉ một URL nên khó cache theo HTTP; phải tự chặn truy vấn quá sâu, quá nặng; và phải dùng thư viện thật thay cho Regex (ca `banana` ở trên).
+
+#### BT4 – lược đồ SDL cho bảng điều khiển giảng viên (chỉ thiết kế, không cài đặt)
+
+```graphql
+type Student {
+  code: String!
+  fullName: String!
+}
+
+type AssignmentStats {
+  id: ID!
+  title: String!
+  dueDate: String!
+  submissionCount: Int!
+  gradedRate: Float!          # tỉ lệ đã chấm 0..1 = số lượt graded / submissionCount
+  lateStudents: [Student!]!   # sinh viên nộp sau dueDate hoặc chưa nộp khi đã quá hạn
+}
+
+type Query {
+  dashboard(courseId: ID!): [AssignmentStats!]!
+}
+
+# Màn hình gửi MỘT truy vấn:
+# query { dashboard(courseId: "PTUDPT") { title submissionCount gradedRate lateStudents { code fullName } } }
+```
+
+`gradedRate`, `lateStudents` đều là trường **tính ra** như `submissionCount`: resolver đếm/lọc danh sách `Submissions`, máy khách không phải tải cả danh sách về rồi tự tính.
+
+BT2 (truy vấn lồng `assignments { submissions { studentCode status } }`) em chưa làm: bản hiện tại vẫn trả 400 như ca 9; muốn làm cần thay Regex bằng bộ phân tích đệ quy, mỗi cặp `{ }` là một tập chọn.

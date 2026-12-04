@@ -8,7 +8,7 @@ sealed class SimpleGraphqlExecutor
     private static readonly string[] SupportedAssignmentFields =
     [
         "id", "title", "description", "dueDate",
-        "isOpen", "submissionCount"
+        "isOpen", "submissionCount", "maxPoints"   // BT1: them maxPoints
     ];
 
     private readonly IReadOnlyList<Assignment> _assignments;
@@ -60,6 +60,7 @@ sealed class SimpleGraphqlExecutor
                 "dueDate" => assignment.DueDate.ToString("yyyy-MM-dd"),    // dinh dang: DateOnly -> String
                 "isOpen" => assignment.IsOpen,
                 "submissionCount" => assignment.Submissions.Count,         // tinh ra: dem danh sach
+                "maxPoints" => assignment.MaxPoints,                       // BT1: doc thang
                 _ => null
             };
         }
