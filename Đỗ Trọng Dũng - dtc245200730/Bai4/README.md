@@ -454,3 +454,50 @@ info: Submission.GraphqlApi[0]
 ```
 
 Thấy: 3 bài tập, 3 lượt nộp nằm trong bộ nhớ; REST trả **đủ 6 thuộc tính + cả mảng `submissions`** = 576 byte. Giải thích: `Assignment` có nhiều `Submission` (quan hệ 1–n, trả lời câu hỏi thiết kế ②). Đối số có tên (`Id: 1, Title: ...`) giúp đọc record nhiều tham số, nhưng thứ tự vẫn phải đúng. `Status` là chuỗi `received / processing / graded` như Bài 3. `GET /api/assignments` kiểu REST giữ lại để bước 7 đo byte so với GraphQL: màn hình danh sách chỉ cần `id, title, isOpen` nhưng REST vẫn gửi `description`, `dueDate`, `submissions` – truy xuất thừa.
+
+### Bước 3: `MapPost("/graphql")` + executor tạo một lần, `GET /` trả thông tin dịch vụ
+
+![edu-buoc3-diemvao](anh/edu-buoc3-diemvao.png)
+
+`Program.cs`:
+
+```csharp
+var executor = new SimpleGraphqlExecutor(assignments);   // tạo MỘT lần
+
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "EduSubmitGraphqlApi",
+    graphqlEndpoint = "/graphql",
+    restEndpoint = "/api/assignments"
+}));
+
+app.MapPost("/graphql", (GraphqlRequest request) =>
+{
+    var response = executor.Execute(request.Query);
+    return response.HasErrors ? Results.BadRequest(response) : Results.Ok(response);
+});
+```
+
+`SimpleGraphqlExecutor.cs` (tạm: `Execute` luôn trả lỗi để build được):
+
+```csharp
+sealed class SimpleGraphqlExecutor
+{
+    private readonly IReadOnlyList<Assignment> _assignments;
+    public SimpleGraphqlExecutor(IReadOnlyList<Assignment> assignments) => _assignments = assignments;
+
+    public GraphqlResponse Execute(string? query)
+        => GraphqlResponse.FromError("Bo thuc thi GraphQL chua duoc cai dat.");
+}
+
+record GraphqlRequest(string? Query);
+sealed record GraphqlResponse(Dictionary<string, object?>? Data, string[]? Errors) { ... }
+```
+
+```text
+GET  /         => 200 {"service":"EduSubmitGraphqlApi","graphqlEndpoint":"/graphql","restEndpoint":"/api/assignments"}
+POST /graphql  => 400 {"data":null,"errors":["Bo thuc thi GraphQL chua duoc cai dat."]}
+GET  /graphql  => 405
+```
+
+Thấy: `GET /` → 200; `POST /graphql` đã đi tới executor (trả 400 với `errors` – đúng hình dạng `{ data, errors }`); `GET /graphql` → 405. Giải thích: executor được tạo một lần ngoài lambda và dùng lại cho mọi yêu cầu, dữ liệu nằm trong executor (`_assignments`). `Program.cs` chỉ còn lo HTTP (nhận, chọn 200/400), còn việc GraphQL chuyển sang lớp riêng – khác BookGraphql (hàm `static` trong `Program.cs`). `GraphqlRequest`, `GraphqlResponse` đặt chung tệp với executor vì đó là hợp đồng vào/ra của nó; `HasErrors` có `[JsonIgnore]` như BookGraphql.

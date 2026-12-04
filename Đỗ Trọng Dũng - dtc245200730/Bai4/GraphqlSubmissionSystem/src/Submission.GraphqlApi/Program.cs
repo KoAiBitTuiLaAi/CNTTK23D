@@ -22,10 +22,27 @@ var assignments = new List<Assignment>
 app.Logger.LogInformation("Da nap {Count} bai tap, {Submissions} luot nop vao bo nho.",
     assignments.Count, assignments.Sum(a => a.Submissions.Count));
 
-app.MapGet("/", () => "Hello World!");
+// Executor tao mot lan, dung lai cho moi yeu cau
+var executor = new SimpleGraphqlExecutor(assignments);
+
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "EduSubmitGraphqlApi",
+    graphqlEndpoint = "/graphql",
+    restEndpoint = "/api/assignments"
+}));
 
 // REST kieu Bai 2 de so sanh: may chu quyet dinh hinh dang, tra du moi truong (ke ca mang submissions)
 app.MapGet("/api/assignments", () => Results.Ok(assignments));
+
+// Mot diem vao duy nhat cho moi truy van GraphQL
+app.MapPost("/graphql", (GraphqlRequest request) =>
+{
+    var response = executor.Execute(request.Query);
+    return response.HasErrors
+        ? Results.BadRequest(response)
+        : Results.Ok(response);
+});
 
 app.Run();
 
