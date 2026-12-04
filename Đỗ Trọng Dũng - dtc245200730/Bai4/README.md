@@ -262,3 +262,63 @@ static Dictionary<string, object?> ShapeBook(Book book, List<string> fields)
 ```
 
 Thấy: so với bước 5, `{ books { title } }` giờ chỉ còn khóa `title`; thứ tự khóa trong JSON đúng thứ tự trường trong truy vấn (`genre`, `title`, `year`). Giải thích: mỗi nhánh `switch` là resolver của một trường – nơi nối tên camelCase của lược đồ (`title`) với thuộc tính PascalCase của C# (`book.Title`). `Dictionary<string, object?>` cho phép tạo đối tượng có số khóa thay đổi theo truy vấn (không thể dùng record cố định vì mỗi truy vấn một hình dạng); khóa nào có trong từ điển thì xuất hiện trong JSON, `author` không được hỏi thì **không có khóa** chứ không phải `null`. Nhánh `_ => null` không bao giờ chạy vì nấc 3 đã chặn trường lạ.
+
+### Bước 7: máy khách gửi 3 truy vấn bằng `HttpClient`, đọc `data` bằng `JsonElement`
+
+![book-buoc7-client](anh/book-buoc7-client.png)
+
+```csharp
+var compactQuery = """
+query {
+  books {
+    id
+    title
+  }
+}
+""";
+// fullQuery: id title author year genre; invalidQuery: id price
+
+await SendQueryAsync(http, "Truy van rut gon - chi can id va title", compactQuery);
+await SendQueryAsync(http, "Truy van day du - tat ca cac truong", fullQuery);
+await SendQueryAsync(http, "Truy van loi - yeu cau truong khong ho tro", invalidQuery);
+
+static async Task SendQueryAsync(HttpClient http, string title, string query)
+{
+    // 1. Gửi được không?   try { PostAsJsonAsync } catch (HttpRequestException)
+    // 2. Mã trạng thái?    !IsSuccessStatusCode → in "Loi 400: <errors>" và dừng
+    // 3. Có errors?        200 kèm errors → in cảnh báo
+    // 4. Dùng data         JsonElement → in từng phần tử
+}
+
+record GraphqlRequest(string Query);
+record GraphqlResponse(JsonElement? Data, string[]? Errors);
+```
+
+Kết quả chạy thật (Terminal 1: `dotnet run --project src/BookGraphql.Api --urls http://localhost:5200`, Terminal 2: `dotnet run --project src/BookGraphql.Client -- http://localhost:5200`):
+
+```text
+Truy van rut gon - chi can id va title
+--------------------------------------
+{
+  "books": [
+    {"id":1,"title":"C# in Depth"},
+    {"id":2,"title":"Designing Data-Intensive Applications"},
+    ... (5 cuon)
+  ]
+}
+
+Truy van day du - tat ca cac truong
+-----------------------------------
+{
+  "books": [
+    {"id":1,"title":"C# in Depth","author":"Jon Skeet","year":2019,"genre":"Programming"},
+    ...
+  ]
+}
+
+Truy van loi - yeu cau truong khong ho tro
+------------------------------------------
+Loi 400: Truong khong ho tro: price. Cac truong ho tro: id, title, author, year, genre
+```
+
+Thấy: cùng `POST /graphql`, truy vấn 1 mỗi cuốn 2 khóa, truy vấn 2 mỗi cuốn 5 khóa, truy vấn 3 không có JSON chỉ có dòng `Loi 400`. Terminal 1 không in gì thêm vì máy chủ không ghi log từng yêu cầu. Giải thích: raw string `"""…"""` (C# 11) viết truy vấn nhiều dòng y như trên GraphiQL, không cần `\n` hay dấu `+`. `PostAsJsonAsync` giống Bài 2: tự tuần tự hóa `{ "query": "…" }` và đặt `Content-Type: application/json`. Máy khách kiểm tra theo thứ tự **gửi được → mã trạng thái → errors → data**: 400 thì in `errors` rồi dừng, không đọc `data`. `JsonElement? Data` vì không có DTO cố định – hình dạng dữ liệu do truy vấn quyết định (đối xứng với `Dictionary` ở máy chủ). Thân được đọc thành chuỗi trước để 405/415 (thân rỗng, không phải JSON) không làm máy khách sập.
