@@ -416,3 +416,41 @@ Build succeeded.
 ```
 
 Thấy: build 2 project không lỗi. Giải thích: giữ đúng tên theo giáo trình (`GraphqlSubmissionSystem`, `Submission.GraphqlApi`, `Submission.GraphqlClient`) để đối chiếu Mã nguồn 4.3–4.5. Khác BookGraphql: bộ thực thi sẽ nằm trong lớp riêng `SimpleGraphqlExecutor.cs` cạnh `Program.cs` (các tệp `.cs` cùng project tự được biên dịch chung). Cổng 5000 như EduSubmit Bài 2, 3 (đặt trong `launchSettings.json`), nên phải tắt máy chủ Bài 3 nếu còn chạy.
+
+### Bước 2: `record Assignment`, `Submission` + 3 bài tập mẫu trong bộ nhớ
+
+![edu-buoc2-dulieu](anh/edu-buoc2-dulieu.png)
+
+```csharp
+var assignments = new List<Assignment>
+{
+    new(Id: 1, Title: "Bai tap REST API",
+        Description: "Xay dung API quan ly bai tap va luot nop.",
+        DueDate: new DateOnly(2026, 3, 15), IsOpen: true,
+        Submissions: [new Submission("SV001", "received"),
+                      new Submission("SV002", "graded")]),
+    new(Id: 2, Title: "Bai tap SignalR", ..., IsOpen: true,
+        Submissions: [new Submission("SV001", "processing")]),
+    new(Id: 3, Title: "Bai tap GraphQL", ..., IsOpen: false,
+        Submissions: [])
+};
+
+// REST kiểu Bài 2 để so sánh: máy chủ quyết định hình dạng, trả đủ mọi trường
+app.MapGet("/api/assignments", () => Results.Ok(assignments));
+
+record Assignment(int Id, string Title, string Description, DateOnly DueDate,
+    bool IsOpen, List<Submission> Submissions);
+record Submission(string StudentCode, string Status);
+```
+
+```text
+info: Submission.GraphqlApi[0]
+      Da nap 3 bai tap, 3 luot nop vao bo nho.
+
+> curl.exe --% -s -w "\n=> HTTP %{http_code}, %{size_download} byte\n" http://localhost:5000/api/assignments
+[{"id":1,"title":"Bai tap REST API","description":"Xay dung API quan ly bai tap va luot nop.","dueDate":"2026-03-15",
+  "isOpen":true,"submissions":[{"studentCode":"SV001","status":"received"},{"studentCode":"SV002","status":"graded"}]},...]
+=> HTTP 200, 576 byte
+```
+
+Thấy: 3 bài tập, 3 lượt nộp nằm trong bộ nhớ; REST trả **đủ 6 thuộc tính + cả mảng `submissions`** = 576 byte. Giải thích: `Assignment` có nhiều `Submission` (quan hệ 1–n, trả lời câu hỏi thiết kế ②). Đối số có tên (`Id: 1, Title: ...`) giúp đọc record nhiều tham số, nhưng thứ tự vẫn phải đúng. `Status` là chuỗi `received / processing / graded` như Bài 3. `GET /api/assignments` kiểu REST giữ lại để bước 7 đo byte so với GraphQL: màn hình danh sách chỉ cần `id, title, isOpen` nhưng REST vẫn gửi `description`, `dueDate`, `submissions` – truy xuất thừa.
