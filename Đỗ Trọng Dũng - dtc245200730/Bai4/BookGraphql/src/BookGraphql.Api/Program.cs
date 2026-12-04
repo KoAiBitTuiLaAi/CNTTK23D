@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 // Luoc do (SDL) - hop dong giua may khach va may chu:
 //
 // type Book {
@@ -34,10 +36,32 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 // Mot diem cuoi duy nhat cho moi truy van (khong co /api/books, /api/books/{id}...)
-// Tam thoi tra lai chinh yeu cau de kiem tra model binding; buoc 5 thay bang ExecuteQuery.
-app.MapPost("/graphql", (GraphqlRequest request) => Results.Ok(request));
+// Tam thoi tra ve danh sach truong doc duoc de kiem tra ParseBookFields; buoc 5 thay bang ExecuteQuery.
+app.MapPost("/graphql", (GraphqlRequest request) =>
+    Results.Ok(new { fields = ParseBookFields(request.Query ?? "") }));
 
 app.Run();
+
+// Doc danh sach truong trong "books { ... }".
+// Ban hoc tap: khong hieu truy van long, argument, alias (he thong that dung parser cua thu vien).
+static List<string> ParseBookFields(string query)
+{
+    // Gop moi khoang trang (xuong dong, tab, nhieu dau cach) thanh 1 dau cach
+    var normalized = Regex.Replace(query, @"\s+", " ");
+
+    // books \s* \{ \s* (?<fields> chu cai va khoang trang, it nhat 1) \s* \}
+    var match = Regex.Match(normalized,
+        @"books\s*\{\s*(?<fields>[A-Za-z\s]+?)\s*\}",
+        RegexOptions.IgnoreCase);
+
+    if (!match.Success)
+        return [];
+
+    return match.Groups["fields"].Value
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Distinct(StringComparer.Ordinal)
+        .ToList();
+}
 
 // Hop dong than yeu cau: { "query": "..." } (khoa "query" khop thuoc tinh Query, khong phan biet hoa thuong)
 record GraphqlRequest(string Query);

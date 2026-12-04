@@ -130,3 +130,47 @@ Allow: POST
 Thấy: `GET /` → 200 thông tin dịch vụ; `POST /graphql` → 200 trả lại đúng văn bản truy vấn; `GET /graphql` → 405. Giải thích: GraphQL chỉ có MỘT URL (so với Bài 2: không có `/api/books`, `/api/books/{id}`…). ASP.NET Core tự đọc thân JSON `{ "query": "…" }` thành `record GraphqlRequest` (model binding, khóa `query` khớp thuộc tính `Query` không phân biệt hoa thường). Chưa có `ExecuteQuery` nên tạm trả `Results.Ok(request)` như slide gợi ý. Chỉ ánh xạ `MapPost` nên GET bị 405 kèm header `Allow: POST`.
 
 > Ghi chú máy em: trong PATH có `curl.exe` của msys2 (devkitPro) đứng trước curl của Windows, bản đó làm mất thân `-d`. Em gọi curl của Windows (`C:\Windows\System32\curl.exe`) và thêm `--%` để PowerShell 5.1 truyền nguyên chuỗi JSON có dấu cách.
+
+### Bước 4: `ParseBookFields` dùng Regex tìm `books { … }` rồi tách thành danh sách tên trường
+
+![book-buoc4-parse](anh/book-buoc4-parse.png)
+
+```csharp
+static List<string> ParseBookFields(string query)
+{
+    var normalized = Regex.Replace(query, @"\s+", " ");
+    var match = Regex.Match(normalized,
+        @"books\s*\{\s*(?<fields>[A-Za-z\s]+?)\s*\}",
+        RegexOptions.IgnoreCase);
+
+    if (!match.Success)
+        return [];
+
+    return match.Groups["fields"].Value
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Distinct(StringComparer.Ordinal)
+        .ToList();
+}
+```
+
+Đọc biểu thức chính quy từng mảnh:
+
+| Mảnh | Nghĩa |
+|---|---|
+| `books` | chữ "books" (có `IgnoreCase` nên `BOOKS` cũng khớp) |
+| `\s*` | có thể có khoảng trắng |
+| `\{` | dấu `{` (phải thoát vì `{` là ký tự đặc biệt của Regex) |
+| `(?<fields> … )` | nhóm đặt tên "fields" |
+| `[A-Za-z\s]+?` | chữ cái và khoảng trắng, ít nhất 1, khớp ngắn nhất (lazy) |
+| `\}` | dấu `}` đóng |
+
+Tạm cho `POST /graphql` trả `{ fields = ParseBookFields(...) }` để nhìn thấy kết quả đọc trường:
+
+| Truy vấn gửi lên | `fields` thật | Giải thích |
+|---|---|---|
+| `query { books { id title } }` | `["id","title"]` | Trường hợp chuẩn |
+| truy vấn nhiều dòng `\n`, nhiều dấu cách | `["id","title","author"]` | `\s+` → 1 dấu cách nên xuống dòng không ảnh hưởng |
+| `{ BOOKS { id id title } }` | `["id","title"]` | `IgnoreCase` cho tên gốc; `Distinct` bỏ `id` trùng |
+| `{ book(id: 3) { title } }` | `[]` | Không có chữ `books {` → bản tối giản chưa hiểu argument |
+
+Giải thích: đây là bước "Phân tích cú pháp" (văn bản → danh sách trường cần lấy) trong đường đi 5 bước của một truy vấn. `Distinct(StringComparer.Ordinal)` so sánh phân biệt hoa thường nên `Title` và `title` là 2 tên khác nhau – bước 5 sẽ dùng để từ chối `Title`. Bản học tập không hiểu truy vấn lồng, argument, alias; hệ thống thật dùng parser đúng chuẩn của thư viện (Hot Chocolate, GraphQL.NET).
