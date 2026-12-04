@@ -540,3 +540,47 @@ public GraphqlResponse Execute(string? query)
 | qua 3 nấc | `{ assignments { id title } }` | 200 nhưng vẫn đủ mọi thuộc tính + `submissions` (chưa định hình) |
 
 Giải thích: máy chủ vẫn giữ quyền kiểm soát hợp đồng – máy khách được chọn trường nhưng chỉ trong 6 tên của `SupportedAssignmentFields`, không thể đọc tùy ý bộ nhớ của API. `.Except(..., StringComparer.Ordinal)` là phép trừ tập hợp (trường được hỏi trừ trường hỗ trợ), gọn hơn `.Where(!Contains)` của BookGraphql. `IsNullOrWhiteSpace` nên chuỗi chỉ có dấu cách cũng bị chặn ở nấc 1. `ParseAssignmentFields` giống hệt `ParseBookFields`, chỉ đổi `books` thành `assignments` trong Regex. Truy vấn hợp lệ hiện vẫn trả đủ dữ liệu – bước 5 thêm bộ phân giải.
+
+### Bước 5: `ShapeAssignment`, trường `submissionCount` không có sẵn mà resolver tính ra
+
+![edu-buoc5-shape](anh/edu-buoc5-shape.png)
+
+```csharp
+private static Dictionary<string, object?> ShapeAssignment(
+    Assignment assignment, IReadOnlyList<string> requestedFields)
+{
+    var shaped = new Dictionary<string, object?>();
+    foreach (var field in requestedFields)
+    {
+        shaped[field] = field switch
+        {
+            "id" => assignment.Id,
+            "title" => assignment.Title,
+            "description" => assignment.Description,
+            "dueDate" => assignment.DueDate.ToString("yyyy-MM-dd"),
+            "isOpen" => assignment.IsOpen,
+            "submissionCount" => assignment.Submissions.Count,
+            _ => null
+        };
+    }
+    return shaped;
+}
+```
+
+```text
+POST /graphql { "query": "query { assignments { id title isOpen } }" }
+→ 200 {"data":{"assignments":[{"id":1,"title":"Bai tap REST API","isOpen":true},
+                              {"id":2,"title":"Bai tap SignalR","isOpen":true},
+                              {"id":3,"title":"Bai tap GraphQL","isOpen":false}]},"errors":null}
+
+POST /graphql { "query": "query { assignments { id title dueDate submissionCount } }" }
+→ 200 {"data":{"assignments":[{"id":1,"title":"Bai tap REST API","dueDate":"2026-03-15","submissionCount":2},
+                              {"id":2,...,"dueDate":"2026-04-05","submissionCount":1},
+                              {"id":3,...,"dueDate":"2026-04-26","submissionCount":0}]},"errors":null}
+```
+
+Thấy: cùng URL, hai truy vấn cho hai hình dạng JSON – màn hình danh sách sinh viên và bảng điều khiển giảng viên. Giải thích – ba loại resolver:
+
+- **Đọc thẳng**: `id`, `title`, `description`, `isOpen` trả thuộc tính có sẵn.
+- **Định dạng**: `dueDate` đổi `DateOnly` → chuỗi `"2026-03-15"` cho khớp kiểu `String` của lược đồ.
+- **Tính ra**: `submissionCount` đếm `Submissions.Count` – trường không có trong record. Máy khách không cần nhận cả mảng `submissions` rồi tự đếm, nên bảng điều khiển nhận ít byte hơn hẳn REST.

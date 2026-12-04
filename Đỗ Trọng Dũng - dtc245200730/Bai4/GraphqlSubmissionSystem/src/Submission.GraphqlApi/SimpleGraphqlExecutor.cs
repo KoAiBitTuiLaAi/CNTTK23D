@@ -38,8 +38,32 @@ sealed class SimpleGraphqlExecutor
             return GraphqlResponse.FromError(
                 $"Truong khong ho tro: {string.Join(", ", unsupportedFields)}.");
 
-        // Tam thoi tra nguyen bai tap; buoc 5 them ShapeAssignment de chi giu truong duoc hoi
-        return GraphqlResponse.FromData(new() { ["assignments"] = _assignments });
+        // Thuc thi: goi bo phan giai cho tung bai tap, chi giu truong duoc hoi
+        var shaped = _assignments
+            .Select(a => ShapeAssignment(a, requestedFields))
+            .ToArray();
+        return GraphqlResponse.FromData(new() { ["assignments"] = shaped });
+    }
+
+    // Bo phan giai muc doi tuong: moi truong mot nhanh switch
+    private static Dictionary<string, object?> ShapeAssignment(
+        Assignment assignment, IReadOnlyList<string> requestedFields)
+    {
+        var shaped = new Dictionary<string, object?>();
+        foreach (var field in requestedFields)
+        {
+            shaped[field] = field switch
+            {
+                "id" => assignment.Id,                                     // doc thang
+                "title" => assignment.Title,
+                "description" => assignment.Description,
+                "dueDate" => assignment.DueDate.ToString("yyyy-MM-dd"),    // dinh dang: DateOnly -> String
+                "isOpen" => assignment.IsOpen,
+                "submissionCount" => assignment.Submissions.Count,         // tinh ra: dem danh sach
+                _ => null
+            };
+        }
+        return shaped;
     }
 
     // Giong het ParseBookFields cua BookGraphql, chi doi "books" thanh "assignments"
