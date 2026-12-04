@@ -14,8 +14,22 @@ Bai4/
 ├── anh/                          (ảnh chụp kết quả từng bước)
 └── BookGraphql/
     ├── BookGraphql.slnx
+    ├── requests.http             (11 ca: 200, 400, 405, 415)
+    ├── kiem-tra-requests.ps1     (chạy lại các ca của requests.http bằng curl, in mã thật)
     └── src/BookGraphql.Api, src/BookGraphql.Client
 ```
+
+### Cách chạy
+
+```powershell
+# BookGraphql – Terminal 1 máy chủ, Terminal 2 máy khách
+cd BookGraphql
+dotnet run --project src/BookGraphql.Api --urls http://localhost:5200
+dotnet run --project src/BookGraphql.Client -- http://localhost:5200
+.\kiem-tra-requests.ps1                       # chạy các ca requests.http
+```
+
+Máy chủ nhận cổng qua `--urls` (mặc định trong `launchSettings.json`: 5200); máy khách nhận URL máy chủ qua tham số dòng lệnh đầu tiên.
 
 ---
 
@@ -322,3 +336,52 @@ Loi 400: Truong khong ho tro: price. Cac truong ho tro: id, title, author, year,
 ```
 
 Thấy: cùng `POST /graphql`, truy vấn 1 mỗi cuốn 2 khóa, truy vấn 2 mỗi cuốn 5 khóa, truy vấn 3 không có JSON chỉ có dòng `Loi 400`. Terminal 1 không in gì thêm vì máy chủ không ghi log từng yêu cầu. Giải thích: raw string `"""…"""` (C# 11) viết truy vấn nhiều dòng y như trên GraphiQL, không cần `\n` hay dấu `+`. `PostAsJsonAsync` giống Bài 2: tự tuần tự hóa `{ "query": "…" }` và đặt `Content-Type: application/json`. Máy khách kiểm tra theo thứ tự **gửi được → mã trạng thái → errors → data**: 400 thì in `errors` rồi dừng, không đọc `data`. `JsonElement? Data` vì không có DTO cố định – hình dạng dữ liệu do truy vấn quyết định (đối xứng với `Dictionary` ở máy chủ). Thân được đọc thành chuỗi trước để 405/415 (thân rỗng, không phải JSON) không làm máy khách sập.
+
+### Bước 8: `requests.http` + phá thử, dự đoán trước, chạy sau
+
+![book-buoc8-requests](anh/book-buoc8-requests.png)
+
+`requests.http` có 11 ca (mở bằng REST Client trong VS Code, bấm *Send Request*); `kiem-tra-requests.ps1` gửi lại đúng 11 ca đó bằng curl và so mã trạng thái thật với mã mong đợi:
+
+| # | Ca | Mong đợi | Thật |
+|---|---|---|---|
+| 1 | `GET /` | 200 | 200 `{"service":"BookGraphqlApi","graphqlEndpoint":"/graphql"}` |
+| 2 | `books { id title }` | 200 | 200, mỗi cuốn 2 khóa |
+| 3 | `books { id title author year genre }` nhiều dòng | 200 | 200, mỗi cuốn 5 khóa |
+| 4 | `books { id price }` | 400 | 400 `Truong khong ho tro: price...` |
+| 5 | `"query": ""` | 400 | 400 `Truy van GraphQL khong duoc rong.` |
+| 6 | `books { Title }` | 400 | 400 `Truong khong ho tro: Title...` |
+| 7 | `book(id: 3) { title }` | 400 | 400 `Truy van can co dang...` |
+| 8 | `books { id id title }` | 200 | 200, `id` chỉ một lần |
+| 9 | `GET /graphql` | 405 | 405 |
+| 10 | POST thiếu `Content-Type` | 415 | 415 |
+| 11 | Thân `{ "q": "..." }` | 400 | 400 `Truy van GraphQL khong duoc rong.` |
+
+```text
+Ket qua: dat 11/11 ca
+```
+
+Phá thử – tắt máy chủ rồi chạy máy khách:
+
+![book-buoc8-maychutat](anh/book-buoc8-maychutat.png)
+
+```text
+Truy van rut gon - chi can id va title
+--------------------------------------
+Khong goi duoc may chu: No connection could be made because the target machine actively refused it. (localhost:5200)
+```
+
+#### Bảng phá thử BookGraphql
+
+| Thao tác | Dự đoán của em | Kết quả thật (đã chạy) | Giải thích |
+|---|---|---|---|
+| Truy vấn `{ books { Title } }` | 400, báo trường không hỗ trợ | 400 `Truong khong ho tro: Title. Cac truong ho tro: id, title, author, year, genre` | Tên trường phân biệt hoa thường (`StringComparer.Ordinal`), `Title` ≠ `title` |
+| `{ book(id: 3) { title } }` | 400 | 400 `Truy van can co dang: query { books { id title } }.` | Regex chỉ tìm `books {`, bản tối giản chưa có argument → rơi ở nấc 2 |
+| Thân `{ "query": "" }` | 400 rỗng | 400 `Truy van GraphQL khong duoc rong.` | Nấc 1 của `ExecuteQuery` |
+| `GET /graphql` | 404 | **405** Method Not Allowed, `Allow: POST` | Đường dẫn có tồn tại nhưng chỉ ánh xạ `MapPost`; sai phương thức là 405 chứ không phải 404 |
+| Bỏ header `Content-Type` | 400 | **415** Unsupported Media Type | Model binding thân JSON cần `application/json` (như Bài 2), bị chặn trước khi vào hàm xử lý |
+| `{ books { id id title } }` | 200, có 2 khóa `id` | 200, `id` chỉ một lần | `Distinct` bỏ trường trùng; khóa `Dictionary` cũng không thể trùng |
+| Thân `{ "q": "…" }` (sai tên khóa) | 400 | 400 `Truy van GraphQL khong duoc rong.` | Không có khóa `query` → `Query = null` → nấc 1 |
+| Tắt máy chủ rồi chạy máy khách | Máy khách sập | Không sập, in `Khong goi duoc may chu: ... actively refused it. (localhost:5200)` cho cả 3 truy vấn | Hai tiến trình độc lập (Bài 1); máy khách bắt `HttpRequestException` ở bước 1 "gửi được không?" |
+
+Hai dự đoán sai (GET → 405, thiếu Content-Type → 415) cho thấy lỗi có thể xảy ra **trước** bộ thực thi GraphQL: tầng định tuyến và model binding của ASP.NET Core trả mã HTTP riêng, không có thân `{ data, errors }`. Vì vậy máy khách phải đọc mã trạng thái trước, không giả định thân luôn là JSON.
