@@ -174,3 +174,55 @@ Tạm cho `POST /graphql` trả `{ fields = ParseBookFields(...) }` để nhìn 
 | `{ book(id: 3) { title } }` | `[]` | Không có chữ `books {` → bản tối giản chưa hiểu argument |
 
 Giải thích: đây là bước "Phân tích cú pháp" (văn bản → danh sách trường cần lấy) trong đường đi 5 bước của một truy vấn. `Distinct(StringComparer.Ordinal)` so sánh phân biệt hoa thường nên `Title` và `title` là 2 tên khác nhau – bước 5 sẽ dùng để từ chối `Title`. Bản học tập không hiểu truy vấn lồng, argument, alias; hệ thống thật dùng parser đúng chuẩn của thư viện (Hot Chocolate, GraphQL.NET).
+
+### Bước 5: `ExecuteQuery` kiểm tra theo 4 nấc, sai ở nấc nào trả lỗi ngay ở nấc đó
+
+![book-buoc5-kiemtra](anh/book-buoc5-kiemtra.png)
+
+```csharp
+app.MapPost("/graphql", (GraphqlRequest request) =>
+{
+    var response = ExecuteQuery(request.Query, books);
+    return response.HasErrors
+        ? Results.BadRequest(response)
+        : Results.Ok(response);
+});
+
+static GraphqlResponse ExecuteQuery(string? query, List<Book> books)
+{
+    if (string.IsNullOrWhiteSpace(query))                                   // nấc 1
+        return GraphqlResponse.FromError("Truy van GraphQL khong duoc rong.");
+
+    var requestedFields = ParseBookFields(query);                           // nấc 2
+    if (requestedFields.Count == 0)
+        return GraphqlResponse.FromError("Truy van can co dang: query { books { id title } }.");
+
+    var supportedFields = new HashSet<string>(StringComparer.Ordinal)
+        { "id", "title", "author", "year", "genre" };                       // "lược đồ" thu nhỏ
+    var unsupported = requestedFields
+        .Where(f => !supportedFields.Contains(f)).ToArray();
+    if (unsupported.Length > 0)                                             // nấc 3
+        return GraphqlResponse.FromError($"Truong khong ho tro: ...");
+
+    return GraphqlResponse.FromData(new() { ["books"] = books });           // nấc 4 (tạm, chưa định hình)
+}
+
+sealed record GraphqlResponse(Dictionary<string, object?>? Data, string[]? Errors)
+{
+    [JsonIgnore]
+    public bool HasErrors => Errors is { Length: > 0 };
+    public static GraphqlResponse FromData(Dictionary<string, object?> data) => new(data, null);
+    public static GraphqlResponse FromError(string message) => new(null, [message]);
+}
+```
+
+| Nấc | Truy vấn | Kết quả thật | Bước trong đường đi của truy vấn |
+|---|---|---|---|
+| 1 Rỗng? | `""` | 400 `Truy van GraphQL khong duoc rong.` | Nhận |
+| 2 Đúng dạng `books { }`? | `{ book(id: 3) { title } }` | 400 `Truy van can co dang: query { books { id title } }.` | Phân tích cú pháp |
+| 3 Trường có trong lược đồ? | `{ books { id title price } }` | 400 `Truong khong ho tro: price. Cac truong ho tro: id, title, author, year, genre` | Kiểm tra |
+| 4 Thực thi | `{ books { title } }` | 200 `{"data":{"books":[{"id":1,"title":"C# in Depth","author":"Jon Skeet",...}]},"errors":null}` | Thực thi + Trả về |
+
+Giải thích: ba nấc đầu dừng trước khi chạm dữ liệu – sai tên trường bị từ chối ở bước Kiểm tra, đúng như "món không có trên thực đơn → từ chối". Phản hồi luôn có dạng `{ data, errors }`: lỗi thì `data = null` + mảng `errors` + mã 400, hợp lệ thì có `data` + mã 200. `HasErrors` chỉ để máy chủ chọn 200/400; khi chạy thử không có `[JsonIgnore]` thì JSON có thêm khóa `"hasErrors"` (thuộc tính public bị tuần tự hóa) – không thuộc chuẩn GraphQL nên em gắn `[JsonIgnore]`.
+
+Nấc 4 ở bước này vẫn trả **đủ 5 trường** dù chỉ hỏi `title` – chính là truy xuất thừa của REST. Bước 6 thêm bộ phân giải để sửa.

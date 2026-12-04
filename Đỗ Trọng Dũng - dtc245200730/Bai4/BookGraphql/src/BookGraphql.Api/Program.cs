@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 // Luoc do (SDL) - hop dong giua may khach va may chu:
@@ -36,11 +37,41 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 // Mot diem cuoi duy nhat cho moi truy van (khong co /api/books, /api/books/{id}...)
-// Tam thoi tra ve danh sach truong doc duoc de kiem tra ParseBookFields; buoc 5 thay bang ExecuteQuery.
 app.MapPost("/graphql", (GraphqlRequest request) =>
-    Results.Ok(new { fields = ParseBookFields(request.Query ?? "") }));
+{
+    var response = ExecuteQuery(request.Query, books);
+    return response.HasErrors
+        ? Results.BadRequest(response)
+        : Results.Ok(response);
+});
 
 app.Run();
+
+// Bo thuc thi: kiem tra theo 4 nac, sai o nac nao tra loi ngay o nac do.
+static GraphqlResponse ExecuteQuery(string? query, List<Book> books)
+{
+    // Nac 1: rong?
+    if (string.IsNullOrWhiteSpace(query))
+        return GraphqlResponse.FromError("Truy van GraphQL khong duoc rong.");
+
+    // Nac 2: dung dang books { ... }? (phan tich cu phap)
+    var requestedFields = ParseBookFields(query);
+    if (requestedFields.Count == 0)
+        return GraphqlResponse.FromError("Truy van can co dang: query { books { id title } }.");
+
+    // Nac 3: truong co trong luoc do? ("luoc do" thu nho, phan biet hoa thuong)
+    var supportedFields = new HashSet<string>(StringComparer.Ordinal)
+        { "id", "title", "author", "year", "genre" };
+    var unsupported = requestedFields
+        .Where(f => !supportedFields.Contains(f))
+        .ToArray();
+    if (unsupported.Length > 0)
+        return GraphqlResponse.FromError(
+            $"Truong khong ho tro: {string.Join(", ", unsupported)}. Cac truong ho tro: {string.Join(", ", supportedFields)}");
+
+    // Nac 4: thuc thi. Tam tra nguyen cuon sach; buoc 6 them ShapeBook de chi giu truong duoc hoi.
+    return GraphqlResponse.FromData(new() { ["books"] = books });
+}
 
 // Doc danh sach truong trong "books { ... }".
 // Ban hoc tap: khong hieu truy van long, argument, alias (he thong that dung parser cua thu vien).
@@ -65,6 +96,18 @@ static List<string> ParseBookFields(string query)
 
 // Hop dong than yeu cau: { "query": "..." } (khoa "query" khop thuoc tinh Query, khong phan biet hoa thuong)
 record GraphqlRequest(string Query);
+
+// Phan hoi GraphQL: co data khi thanh cong hoac errors khi that bai.
+sealed record GraphqlResponse(Dictionary<string, object?>? Data, string[]? Errors)
+{
+    // Chi dung trong may chu de chon 200/400; [JsonIgnore] de JSON khong co them khoa "hasErrors" (khong thuoc chuan GraphQL)
+    [JsonIgnore]
+    public bool HasErrors => Errors is { Length: > 0 };
+
+    public static GraphqlResponse FromData(Dictionary<string, object?> data) => new(data, null);
+
+    public static GraphqlResponse FromError(string message) => new(null, [message]);
+}
 
 // Kieu du lieu C# - cai dat cua type Book trong SDL
 // id: ID! -> int Id, title: String! -> string Title, author: String! -> string Author,
