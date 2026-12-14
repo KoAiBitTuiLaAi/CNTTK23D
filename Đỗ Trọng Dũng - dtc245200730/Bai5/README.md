@@ -70,3 +70,28 @@ Hợp đồng có 5 thủ tục và 4 thông điệp. Bốn phép tính là **un
 | `CalcGrpcClient` | `Client` | `Calculator.CalculatorClient` – lớp để **gọi** |
 
 Thấy: mỗi project có `Calculator.cs` (các lớp thông điệp và mã đóng gói) và `CalculatorGrpc.cs` (stub). Máy chủ không có `CalculatorClient`, máy khách không có `CalculatorBase`. Trên máy em, mã của máy chủ nằm ở `obj/Debug/net10.0/Protos/`, còn của máy khách nằm thẳng ở `obj/Debug/net10.0/` vì tệp `.proto` ở ngoài thư mục project. Giải thích: `Grpc.Tools` chạy `protoc` mỗi lần build. Chỉ có **một** bản `.proto`, sửa một chỗ thì cả hai phía build lại theo. Mã sinh nằm trong `obj/` nên không sửa tay và không commit.
+
+### Bước 4: `CalculatorService` kế thừa lớp được sinh, chỉ điền phần tính toán
+
+```csharp
+public class CalculatorService : Calculator.CalculatorBase
+{
+    public override Task<CalcReply> Add(CalcRequest request, ServerCallContext context)
+        => Task.FromResult(new CalcReply { Result = request.A + request.B });
+
+    public override Task<CalcReply> Divide(CalcRequest request, ServerCallContext context)
+    {
+        if (request.B == 0)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Khong the chia cho 0."));
+        return Task.FromResult(new CalcReply { Result = request.A / request.B });
+    }
+}
+```
+
+Thử đổi `rpc Add` thành `rpc Cong` trong `.proto` rồi build:
+
+```text
+error CS0115: 'CalculatorService.Add(CalcRequest, ServerCallContext)': no suitable method found to override
+```
+
+Thấy: hợp đồng và mã lệch nhau thì **không build được**, đổi lại `Add` thì hết lỗi. Giải thích: `override` buộc chữ ký phải khớp với lớp sinh từ `.proto`, nên lỗi lộ ra lúc biên dịch chứ không phải lúc chạy như JSON. Hàm gRPC luôn trả `Task<T>`; phép cộng không cần chờ gì nên bọc kết quả bằng `Task.FromResult`. Riêng `Divide` phải tự kiểm tra `B == 0`, vì `double` chia 0 trong C# ra `Infinity` chứ không ném lỗi. Ném `RpcException` kèm `StatusCode` thì máy khách nhận nguyên mã và thông điệp.
