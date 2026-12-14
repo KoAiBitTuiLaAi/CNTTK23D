@@ -253,3 +253,26 @@ message GradeSubmissionReply   { int32 submission_id = 1; int32 score = 2; strin
 | `Submission.GrpcClient` | `GrpcServices="Client"` | `GradingServiceClient` | Gọi thẳng để đo byte |
 
 Vai trò này tính theo **lời gọi gRPC**, không theo việc project có phải web hay không. `Submission.GrpcApi` là máy chủ đối với người dùng nhưng là máy khách đối với dịch vụ chấm, nên khai báo `Client`. Cả ba đều có lớp thông điệp (`GradeSubmissionRequest`, …), chỉ khác phần stub. Sửa `.proto` một chỗ thì cả ba build lại theo.
+
+### Bước 3: dịch vụ chấm bài kế thừa `GradingServiceBase`
+
+![edu-buoc3-dichvucham](anh/edu-buoc3-dichvucham.png)
+
+```csharp
+public sealed class GradingService : EduSubmit.Grpc.GradingService.GradingServiceBase
+{
+    public override Task<GradeSubmissionReply> GradeSubmission(GradeSubmissionRequest request, ServerCallContext context)
+    {
+        var normalizedAnswer = request.AnswerText.Trim();
+        var score = normalizedAnswer.Length switch { >= 80 => 10, >= 40 => 8, >= 12 => 6, _ => 3 };
+        ...
+```
+
+| Độ dài câu trả lời sau `Trim()` | Điểm |
+|---|---|
+| từ 80 ký tự | 10 |
+| từ 40 | 8 |
+| từ 12 | 6 |
+| còn lại | 3 |
+
+Thấy: dịch vụ nghe ở `http://localhost:5101`; gọi kiểu trình duyệt thì nhận 400 vì cổng này chỉ nói HTTP/2. Giải thích: lớp của em trùng tên với lớp sinh từ `.proto` nên phải ghi đủ namespace `EduSubmit.Grpc.GradingService.GradingServiceBase`. `Trim()` trước khi đếm để khoảng trắng ở hai đầu không được tính điểm. `appsettings.json` có khối `Kestrel` → `Http2` như CalcGrpc.
