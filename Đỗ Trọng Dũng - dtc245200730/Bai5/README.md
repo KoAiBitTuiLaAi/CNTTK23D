@@ -51,3 +51,22 @@ message TableRow     { int32 step = 1; string line = 2; }
 ```
 
 Hợp đồng có 5 thủ tục và 4 thông điệp. Bốn phép tính là **unary** và dùng chung một cặp `CalcRequest`/`CalcReply` vì cùng hình dạng vào/ra. `MultiplicationTable` có chữ `stream` ở phía `returns` nên là **server streaming**: một yêu cầu, máy chủ gửi về nhiều `TableRow`. `package calc` quyết định tên trên dây (`/calc.Calculator/Add`), còn `option csharp_namespace` chỉ quyết định namespace của mã C#. Số `= 1`, `= 2` không phải giá trị mặc định mà là **số thứ tự trường**: trên dây chỉ có số này, không có tên `a`, `b`.
+
+### Bước 3: khai báo `<Protobuf>`, build và xem mã được sinh
+
+![calc-buoc3-sinhma](anh/calc-buoc3-sinhma.png)
+
+```xml
+<!-- CalcGrpcService.csproj (máy chủ) -->
+<Protobuf Include="Protos\calculator.proto" GrpcServices="Server" />
+
+<!-- CalcGrpcClient.csproj (máy khách) – trỏ vào CÙNG tệp của máy chủ -->
+<Protobuf Include="..\CalcGrpcService\Protos\calculator.proto" GrpcServices="Client" />
+```
+
+| Project | `GrpcServices` | Lớp sinh ra |
+|---|---|---|
+| `CalcGrpcService` | `Server` | `Calculator.CalculatorBase` – lớp trừu tượng để **kế thừa** |
+| `CalcGrpcClient` | `Client` | `Calculator.CalculatorClient` – lớp để **gọi** |
+
+Thấy: mỗi project có `Calculator.cs` (các lớp thông điệp và mã đóng gói) và `CalculatorGrpc.cs` (stub). Máy chủ không có `CalculatorClient`, máy khách không có `CalculatorBase`. Trên máy em, mã của máy chủ nằm ở `obj/Debug/net10.0/Protos/`, còn của máy khách nằm thẳng ở `obj/Debug/net10.0/` vì tệp `.proto` ở ngoài thư mục project. Giải thích: `Grpc.Tools` chạy `protoc` mỗi lần build. Chỉ có **một** bản `.proto`, sửa một chỗ thì cả hai phía build lại theo. Mã sinh nằm trong `obj/` nên không sửa tay và không commit.
