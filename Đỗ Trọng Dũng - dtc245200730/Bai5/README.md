@@ -110,3 +110,22 @@ app.MapGrpcService<CalculatorService>();    // gắn dịch vụ vào tuyến /c
 ```
 
 Thấy: máy chủ nghe ở `http://localhost:5200`; gọi `GET /` bằng HTTP/1.1 (giống trình duyệt) thì nhận **400** kèm thông báo máy chủ chỉ nói HTTP/2. Giải thích: gRPC cần HTTP/2. Với `https://` hai bên tự thỏa thuận phiên bản qua TLS, còn chạy `http://` thì không có bước đó nên phải ép Kestrel dùng `Http2`. Đổi lại, cổng này không phục vụ trình duyệt nữa, đúng với vai trò API nội bộ.
+
+### Bước 6: máy khách tạo kênh, tạo client, gọi như gọi hàm
+
+![calc-buoc6-unary](anh/calc-buoc6-unary.png)
+
+```csharp
+using var channel = GrpcChannel.ForAddress(serverUrl);          // 1. kênh
+var client = new Calculator.CalculatorClient(channel);          // 2. client sinh từ .proto
+var addReply = await client.AddAsync(new CalcRequest { A = 10, B = 20 });   // 3. gọi
+```
+
+```text
+Add(10, 20) = 30
+Subtract(10, 3) = 7
+Multiply(7, 8) = 56
+Divide(100, 4) = 25
+```
+
+Thấy: 4 phép tính đều đúng, máy khách in kết quả do tiến trình khác tính. Giải thích: so với `HttpClient` ở Bài 2, máy khách không tự viết URL, không tự `Serialize` JSON, không tự đọc mã trạng thái; client stub làm hết. `ForAddress` chỉ tạo đối tượng kênh, đến lời gọi đầu tiên mới thật sự kết nối. Mọi lời gọi qua mạng đều có hậu tố `Async`.
