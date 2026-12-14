@@ -355,3 +355,31 @@ Thấy: cửa sổ 3 chỉ gửi và nhận JSON, không biết gì về gRPC. H
 | Nếu hỏng | Trả 503 rõ lý do | Không lộ lỗi ra ngoài |
 
 Trình duyệt không gọi thẳng dịch vụ chấm vì nó không nói được gRPC qua HTTP/2 kiểu này (nhận 400), và cũng không nên: nếu lộ cổng 5101 thì ai cũng tự chấm điểm được mà không qua bước kiểm tra của API.
+
+### Bước 7: gọi gRPC trực tiếp và đo JSON so với Protobuf
+
+![edu-buoc7-dobyte](anh/edu-buoc7-dobyte.png)
+
+```csharp
+int requestJson  = Encoding.UTF8.GetByteCount(json);
+int requestProto = request.CalculateSize() + 5;      // 5 byte khung gRPC: 1 cờ nén + 4 độ dài
+```
+
+| Nội dung gói tin | JSON | Protobuf (cả 5 byte khung) | Protobuf so với JSON |
+|---|---|---|---|
+| Yêu cầu | 134 byte | 79 byte | 59% |
+| Phản hồi | 127 byte | 84 byte | 66% |
+| Tổng | 261 byte | 163 byte | 62% |
+
+Đọc thử chuỗi hex `08E907 1001 1A055356303031 223C67…`:
+
+| Byte | Nghĩa |
+|---|---|
+| `08 E9 07` | trường 1 (`submission_id`) = 1001 |
+| `10 01` | trường 2 (`assignment_id`) = 1 |
+| `1A 05 53 56 30 30 31` | trường 3 (`student_id`), dài 5: `SV001` |
+| `22 3C 67 …` | trường 4 (`answer_text`), dài 60 (`3C`) |
+
+Giải thích: JSON gửi lại cả tên `"submissionId"`, `"assignmentId"`, `"studentId"`, `"answerText"` cùng dấu ngoặc trong mỗi gói, Protobuf chỉ gửi số thứ tự trường (1 byte) và giá trị. Phần câu trả lời 60 ký tự thì hai bên tốn như nhau, nên thông điệp càng nhiều trường ngắn thì Protobuf càng lợi, càng nhiều chữ dài thì khoảng cách càng hẹp.
+
+Đây chỉ là **kích thước nội dung**, chưa tính header HTTP, và gọn hơn không có nghĩa là luôn nhanh hơn. Theo số đo trong slide, 100 lần gọi trên cùng một máy thì tổng byte còn 81% nhưng thời gian gRPC không tốt hơn REST. Lợi thế tốc độ chỉ rõ khi đi qua mạng thật, gọi song song nhiều, hoặc dùng streaming. Em chưa tự đo phần 100 lần này.
