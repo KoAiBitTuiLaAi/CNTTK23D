@@ -48,6 +48,13 @@ await StreamAsync("Countdown(5), deadline 2,5 giay",
     client.Countdown(new CountdownRequest { From = 5 }, deadline: DateTime.UtcNow.AddSeconds(2.5)),
     tick => tick.Value.ToString());
 
+// 7. Luyen tap C (2): huy giua luong, token tu bat sau 100 ms
+using var streamCts = new CancellationTokenSource();
+streamCts.CancelAfter(100);
+await StreamAsync("Countdown(5), huy sau 100 ms",
+    client.Countdown(new CountdownRequest { From = 5 }, cancellationToken: streamCts.Token),
+    tick => tick.Value.ToString());
+
 // Moi loi goi qua mang deu co the hong, nen boc chung mot cho: in ket qua hoac ma loi gRPC
 static async Task CallAsync(string label, Func<AsyncUnaryCall<CalcReply>> call)
 {

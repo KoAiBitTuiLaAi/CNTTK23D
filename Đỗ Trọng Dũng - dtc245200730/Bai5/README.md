@@ -208,6 +208,9 @@ await foreach (var row in call.ResponseStream.ReadAllAsync()) Console.WriteLine(
 | Bảng 9, deadline 700 ms | Nhận 4 dòng rồi `DeadlineExceeded` |
 | Luyện tập A: `Sqrt(16)`, `Sqrt(-4)` | `4`; `InvalidArgument - So am khong co can bac hai.` |
 | Luyện tập B: `Countdown(5)`, deadline 2,5 giây | Nhận 3 phần tử 5, 4, 3 rồi `DeadlineExceeded` |
+| Luyện tập C (2): `Countdown(5)`, hủy sau 100 ms | Nhận 1 phần tử rồi `Cancelled` |
+
+![calc-buoc8-luyentap](anh/calc-buoc8-luyentap.png)
 
 Thấy: cửa sổ máy chủ in `[Server] da gui dong 4 cua bang 9` rồi dừng hẳn, kèm log `Service method 'MultiplicationTable' canceled`. Giải thích: dòng 1 gửi ở 0 ms, dòng 4 ở khoảng 600 ms, dòng 5 phải đợi đến 800 ms nên bị deadline 700 ms cắt. Deadline đi kèm lời gọi sang máy chủ, hết hạn thì `context.CancellationToken` báo hủy và `Task.Delay` dừng, nên máy chủ không làm việc thừa. Lỗi đến **giữa** luồng nhưng 4 dòng đã nhận vẫn dùng được, vì vậy `try/catch` phải bọc cả vòng `await foreach`.
 
@@ -222,6 +225,7 @@ Thấy: cửa sổ máy chủ in `[Server] da gui dong 4 cua bang 9` rồi dừn
 | `.proto` máy khách đổi **tên**: `so_thu_nhat = 1; so_thu_hai = 2` | Vẫn đúng | `Subtract(10, 3) = 7`, `Divide(100, 4) = 25` | Tên trường không đi trên dây |
 | `MultiplicationTable` với `Number = 10` | `InvalidArgument` | `InvalidArgument`, 0 dòng, `So phai tu 1 den 9.` | Máy chủ kiểm tra dữ liệu trước khi ghi dòng đầu tiên |
 | Đổi `rpc Add` thành `rpc Cong` | Lỗi build | `CS0115: no suitable method found to override` | Lệch hợp đồng lộ ra lúc biên dịch |
+| `Countdown(5)`, máy khách hủy sau 100 ms | Nhận 1 phần tử rồi `Cancelled` | `Cancelled` sau 1 phần tử, `Call canceled by the client.` | Phần tử đầu gửi ngay ở 0 ms, phần tử thứ hai phải đợi 1 giây nên token hủy trước |
 | Máy chủ chưa `override` `Sqrt` | `Unimplemented` | `Unimplemented`, phần mô tả rỗng | Lớp cơ sở sinh sẵn một bản ném `Unimplemented` |
 | Máy chủ ném `Exception` thường thay cho `RpcException` | Máy khách vẫn thấy thông điệp | `Unknown - Exception was thrown by handler.` | gRPC giấu chi tiết lỗi lạ để không lộ thông tin nội bộ. Lỗi nghiệp vụ phải ném `RpcException` |
 
@@ -482,6 +486,7 @@ Cửa sổ 1 chỉ in 3 dòng `[Grading]` cho ca 2, 3, 4: các ca sai bị chặ
 | Bật lại dịch vụ chấm, nộp ngay | 200 | **503** ở lần đầu, khoảng 3 giây sau thì 200 | Sau khi nối hỏng, kênh chờ một lúc rồi mới thử lại. Không cần khởi động lại API |
 | Đổi `GradingUrl` thành cổng 5999 | 503 | 503 `gRPC DeadlineExceeded` | Với API, sai địa chỉ và dịch vụ tắt trông giống nhau |
 | JSON thiếu `answerText` (code giáo trình) | 400 | **500** `ArgumentNullException` | Chuỗi Protobuf không nhận `null`. Đã sửa thành 400 |
+| JSON hỏng / thiếu `Content-Type` / `GET /api/submissions` | 400 / 415 / 405 | 400 / 415 / 405 | Phần REST giống Bài 2, bị chặn trước khi tới gRPC |
 | Gọi `http://localhost:5101/` bằng HTTP/1.1 như trình duyệt | 400 | 400 `An HTTP/1.x request was sent to an HTTP/2 only endpoint.` | Dịch vụ nội bộ không phục vụ trình duyệt |
 | Xóa khối `Kestrel` của `Grading.GrpcService` | 503 | 503 `gRPC Internal … HTTP_1_1_REQUIRED` | Thiếu `Http2`. Dịch vụ vẫn chạy, chỉ là hai bên nói khác giao thức |
 | Đổi thành `GrpcServices="Server"` trong API | Lỗi build | `CS0426: The type name 'GradingServiceClient' does not exist in the type 'GradingService'` | `Server` chỉ sinh lớp cơ sở để kế thừa, không sinh lớp để gọi |
