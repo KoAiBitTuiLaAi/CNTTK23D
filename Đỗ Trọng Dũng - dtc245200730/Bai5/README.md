@@ -230,3 +230,26 @@ dotnet add src/Submission.GrpcApi package Grpc.Tools --version 2.86.0
 ```
 
 Thấy: 3 project, build 0 lỗi. Giải thích: điểm mới so với CalcGrpc là `Submission.GrpcApi` đóng **hai vai**: máy chủ REST với bên ngoài và máy khách gRPC với bên trong, nên là project `web` nhưng cài bộ gói của máy khách.
+
+### Bước 2: hợp đồng `grading.proto`, một tệp cho ba project
+
+```proto
+option csharp_namespace = "EduSubmit.Grpc";
+package edusubmit.grading;
+
+service GradingService {
+  rpc GradeSubmission (GradeSubmissionRequest) returns (GradeSubmissionReply);
+}
+message GradeSubmissionRequest { int32 submission_id = 1; int32 assignment_id = 2; string student_id = 3; string answer_text = 4; }
+message GradeSubmissionReply   { int32 submission_id = 1; int32 score = 2; string feedback = 3; string grader = 4; }
+```
+
+#### Vì sao bên này `Server`, bên kia `Client`?
+
+| Project | Khai báo | Nhận được | Dùng để |
+|---|---|---|---|
+| `Grading.GrpcService` | `GrpcServices="Server"` | `GradingServiceBase` | Kế thừa, viết phần chấm điểm |
+| `Submission.GrpcApi` | `GrpcServices="Client"` | `GradingServiceClient` | Gọi dịch vụ chấm |
+| `Submission.GrpcClient` | `GrpcServices="Client"` | `GradingServiceClient` | Gọi thẳng để đo byte |
+
+Vai trò này tính theo **lời gọi gRPC**, không theo việc project có phải web hay không. `Submission.GrpcApi` là máy chủ đối với người dùng nhưng là máy khách đối với dịch vụ chấm, nên khai báo `Client`. Cả ba đều có lớp thông điệp (`GradeSubmissionRequest`, …), chỉ khác phần stub. Sửa `.proto` một chỗ thì cả ba build lại theo.
