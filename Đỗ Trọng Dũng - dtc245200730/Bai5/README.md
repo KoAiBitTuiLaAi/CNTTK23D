@@ -33,3 +33,21 @@ dotnet build
 ```
 
 Thấy: build 2 project, 0 lỗi. Giải thích: máy chủ chỉ cần một gói `Grpc.AspNetCore` vì gói này kéo theo cả Protobuf lẫn công cụ sinh mã. Máy khách là console nên phải cài rời ba gói: `Google.Protobuf` (đóng/mở gói thông điệp), `Grpc.Net.Client` (`GrpcChannel`), `Grpc.Tools` (biên dịch `.proto` thành C#, chỉ dùng lúc build). Dùng mẫu `web` thay cho mẫu `grpc` để không có sẵn `GreeterService`, tự thêm từng phần. Cổng 5200 đặt trong `launchSettings.json`.
+
+### Bước 2: viết hợp đồng `calculator.proto` trước khi viết dòng C# nào
+
+```proto
+service Calculator {
+  rpc Add (CalcRequest) returns (CalcReply);
+  rpc Subtract (CalcRequest) returns (CalcReply);
+  rpc Multiply (CalcRequest) returns (CalcReply);
+  rpc Divide (CalcRequest) returns (CalcReply);
+  rpc MultiplicationTable (TableRequest) returns (stream TableRow);
+}
+message CalcRequest  { double a = 1; double b = 2; }
+message CalcReply    { double result = 1; }
+message TableRequest { int32 number = 1; int32 delay_ms = 2; }
+message TableRow     { int32 step = 1; string line = 2; }
+```
+
+Hợp đồng có 5 thủ tục và 4 thông điệp. Bốn phép tính là **unary** và dùng chung một cặp `CalcRequest`/`CalcReply` vì cùng hình dạng vào/ra. `MultiplicationTable` có chữ `stream` ở phía `returns` nên là **server streaming**: một yêu cầu, máy chủ gửi về nhiều `TableRow`. `package calc` quyết định tên trên dây (`/calc.Calculator/Add`), còn `option csharp_namespace` chỉ quyết định namespace của mã C#. Số `= 1`, `= 2` không phải giá trị mặc định mà là **số thứ tự trường**: trên dây chỉ có số này, không có tên `a`, `b`.

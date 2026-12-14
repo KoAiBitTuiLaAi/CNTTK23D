@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+// Ma C# sinh ra nam trong namespace CalcGrpc
+option csharp_namespace = "CalcGrpc";
+
+// Ten tren day: /calc.Calculator/Add, /calc.Calculator/Divide, ...
+package calc;
+
+service Calculator {
+  // Unary: 1 yeu cau -> 1 phan hoi
+  rpc Add (CalcRequest) returns (CalcReply);
+  rpc Subtract (CalcRequest) returns (CalcReply);
+  rpc Multiply (CalcRequest) returns (CalcReply);
+  rpc Divide (CalcRequest) returns (CalcReply);
+
+  // Server streaming: 1 yeu cau -> nhieu TableRow
+  rpc MultiplicationTable (TableRequest) returns (stream TableRow);
+}
+
+message CalcRequest {
+  double a = 1;
+  double b = 2;
+}
+
+message CalcReply {
+  double result = 1;
+}
+
+message TableRequest {
+  int32 number = 1;     // bang cuu chuong cua so may (1..9)
+  int32 delay_ms = 2;   // nghi bao lau giua hai dong
+}
+
+message TableRow {
+  int32 step = 1;
+  string line = 2;
+}
