@@ -129,3 +129,28 @@ Divide(100, 4) = 25
 ```
 
 Thấy: 4 phép tính đều đúng, máy khách in kết quả do tiến trình khác tính. Giải thích: so với `HttpClient` ở Bài 2, máy khách không tự viết URL, không tự `Serialize` JSON, không tự đọc mã trạng thái; client stub làm hết. `ForAddress` chỉ tạo đối tượng kênh, đến lời gọi đầu tiên mới thật sự kết nối. Mọi lời gọi qua mạng đều có hậu tố `Async`.
+
+### Bước 7: ba cơ chế chống "treo": mã lỗi, deadline, hủy
+
+![calc-buoc7-loi](anh/calc-buoc7-loi.png)
+
+```csharp
+// Deadline đã qua
+client.AddAsync(new CalcRequest { A = 1, B = 2 }, deadline: DateTime.UtcNow.AddMilliseconds(-1));
+
+// Hủy
+using var cts = new CancellationTokenSource();
+cts.Cancel();
+client.AddAsync(new CalcRequest { A = 3, B = 4 }, cancellationToken: cts.Token);
+
+// Bọc chung một chỗ: in kết quả hoặc mã lỗi
+catch (RpcException ex) { Console.WriteLine($"{label} -> Loi RPC: {ex.StatusCode} - {ex.Status.Detail}"); }
+```
+
+```text
+Divide(10, 0) -> Loi RPC: InvalidArgument - Khong the chia cho 0.
+Add voi deadline qua khu -> Loi RPC: DeadlineExceeded -
+Add bi huy -> Loi RPC: Cancelled - Call canceled by the client.
+```
+
+Thấy: ba lỗi, ba mã khác nhau. Cửa sổ máy chủ chỉ ghi log cho `InvalidArgument`; hai lỗi sau không để lại dấu vết gì ở máy chủ. Giải thích: chia cho 0 là lỗi **nghiệp vụ** do máy chủ ném, mã và thông điệp đến máy khách nguyên vẹn. Deadline đã qua và token đã hủy thì máy khách dừng ngay, chưa kịp gửi đi. Deadline là "tôi chỉ chờ đến lúc này", hủy là "tôi không cần kết quả nữa"; đặt cả hai thì điều kiện nào đến trước thắng.
