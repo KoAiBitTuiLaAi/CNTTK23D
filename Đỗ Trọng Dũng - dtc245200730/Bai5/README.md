@@ -192,3 +192,41 @@ Thấy: cửa sổ máy chủ in `[Server] da gui dong 4 cua bang 9` rồi dừn
 | Máy chủ ném `Exception` thường thay cho `RpcException` | Máy khách vẫn thấy thông điệp | `Unknown - Exception was thrown by handler.` | gRPC giấu chi tiết lỗi lạ để không lộ thông tin nội bộ. Lỗi nghiệp vụ phải ném `RpcException` |
 
 Bài học lớn nhất là dòng đổi số thứ tự: sai mà im lặng. Hợp đồng đã phát hành thì không đổi số, không đổi kiểu; cần thêm thì thêm trường mới với số mới.
+
+---
+
+## Phần 2 – EduSubmit gRPC (`GrpcSubmissionSystem`)
+
+```text
+Máy khách ngoài ──REST/JSON──► Submission.GrpcApi (5000) ──gRPC/Protobuf──► Grading.GrpcService (5101)
+                                     │  GradingServiceClient (sinh)              │  GradingServiceBase (sinh)
+                                     └────────────── grading.proto ──────────────┘
+```
+
+### Thiết kế: trả lời 5 câu hỏi trước khi gõ code
+
+| # | Câu hỏi | Trả lời cho EduSubmit |
+|---|---|---|
+| ① | Ranh giới | Người dùng chỉ thấy REST ở cổng 5000. Bên trong, `Submission.GrpcApi` gọi `Grading.GrpcService`. Sinh viên nộp xong cần thấy điểm ngay nên phải **chờ** kết quả: gọi RPC đồng bộ. |
+| ② | Thủ tục | `GradeSubmission` là unary vì một bài nộp cho ra một kết quả. `GetSubmissionHistory` (BT1) cũng unary vì lịch sử đã có sẵn, trả một lần cả danh sách. |
+| ③ | Thông điệp | Vào: `submission_id = 1`, `assignment_id = 2`, `student_id = 3`, `answer_text = 4`. Ra: `submission_id = 1`, `score = 2`, `feedback = 3`, `grader = 4`. |
+| ④ | Lỗi và thời gian | Deadline 3 giây. Dịch vụ chấm tắt hoặc quá hạn thì API trả **503** kèm lý do, không để lộ 500. Dữ liệu thiếu thì API trả 400 và không gọi gRPC. Máy khách REST bỏ đi thì hủy luôn lời gọi gRPC. |
+| ⑤ | Kết nối | Địa chỉ `http://localhost:5101` đọc từ `GradingUrl` trong `appsettings.json`. `Grading.GrpcService` giữ tệp `.proto` và khai báo `Server`; API và console trỏ vào cùng tệp đó, khai báo `Client`. |
+
+### Bước 1: solution ba project, API là web nhưng cài gói máy khách gRPC
+
+![edu-buoc1-build](anh/edu-buoc1-build.png)
+
+```powershell
+dotnet new sln -n GrpcSubmissionSystem
+dotnet new web -n Grading.GrpcService -o src/Grading.GrpcService
+dotnet new web -n Submission.GrpcApi -o src/Submission.GrpcApi
+dotnet new console -n Submission.GrpcClient -o src/Submission.GrpcClient
+dotnet add src/Grading.GrpcService package Grpc.AspNetCore --version 2.85.0
+# Submission.GrpcApi và Submission.GrpcClient cùng cài 3 gói:
+dotnet add src/Submission.GrpcApi package Google.Protobuf --version 3.36.2
+dotnet add src/Submission.GrpcApi package Grpc.Net.Client --version 2.85.0
+dotnet add src/Submission.GrpcApi package Grpc.Tools --version 2.86.0
+```
+
+Thấy: 3 project, build 0 lỗi. Giải thích: điểm mới so với CalcGrpc là `Submission.GrpcApi` đóng **hai vai**: máy chủ REST với bên ngoài và máy khách gRPC với bên trong, nên là project `web` nhưng cài bộ gói của máy khách.
