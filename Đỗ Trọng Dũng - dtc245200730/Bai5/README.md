@@ -289,3 +289,32 @@ builder.Services.AddSingleton(provider =>
 ```
 
 Thấy: `GET http://localhost:5000/` trả 200 dù dịch vụ chấm **chưa chạy**. Giải thích: kênh là `Singleton` vì nó giữ kết nối HTTP/2 dùng chung cho mọi yêu cầu, tạo lại mỗi lần thì phải bắt tay lại từ đầu. Kênh chỉ kết nối khi có lời gọi gRPC đầu tiên nên API khởi động không phụ thuộc dịch vụ chấm. `appsettings.json` của API **không** có khối `Kestrel` → `Http2`, vì cổng 5000 phải phục vụ HTTP/1.1 cho trình duyệt và REST Client.
+
+### Bước 5: `POST /api/submissions` đổi JSON thành Protobuf, gọi gRPC, đổi kết quả về JSON
+
+```csharp
+app.MapPost("/api/submissions", async (SubmitAssignmentRequest request,
+    GradingService.GradingServiceClient gradingClient, CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var reply = await gradingClient.GradeSubmissionAsync(new GradeSubmissionRequest { ... },
+            deadline: DateTime.UtcNow.AddSeconds(3), cancellationToken: cancellationToken);
+        return Results.Ok(new SubmissionResult(submission.SubmissionId, reply.Score, reply.Feedback, reply.Grader));
+    }
+    catch (RpcException ex)
+    {
+        return Results.Problem(title: "Dich vu cham bai khong phan hoi",
+            detail: $"gRPC {ex.StatusCode}: {ex.Status.Detail}", statusCode: 503);
+    }
+});
+```
+
+| Chặng | Định dạng | Ai làm |
+|---|---|---|
+| 1. Máy khách → API | JSON, HTTP/1.1 | ASP.NET Core đọc thành `SubmitAssignmentRequest` |
+| 2. Trong API | record C# → `GradeSubmissionRequest` | Tự viết |
+| 3. API → dịch vụ chấm | Protobuf, HTTP/2 | Client stub và server stub (sinh từ `.proto`) |
+| 4. API → máy khách | `GradeSubmissionReply` → `SubmissionResult` → JSON | Tự viết, `Results.Ok` ghi JSON |
+
+Giải thích: API tách hai kiểu dữ liệu, record C# cho bên ngoài và thông điệp Protobuf cho bên trong, nên đổi hợp đồng nội bộ không làm vỡ máy khách REST. `cancellationToken` là `HttpContext.RequestAborted`: người dùng đóng trang thì lời gọi gRPC bị hủy theo. `RpcException` đổi thành 503 vì lỗi nằm ở dịch vụ phía sau, không phải do người gửi (400) hay do mã của API (500). Mã bài nộp tạm cố định 1001 như giáo trình, bước 8 sẽ cho tăng dần.
