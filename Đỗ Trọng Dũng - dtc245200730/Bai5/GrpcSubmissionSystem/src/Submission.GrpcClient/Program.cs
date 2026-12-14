@@ -50,6 +50,16 @@ try
     PrintSize("Tong", requestJson + replyJson, requestProto + replyProto);
     Console.WriteLine($"    JSON          : {json}");
     Console.WriteLine($"    Protobuf (hex): {Convert.ToHexString(request.ToByteArray())}");
+    Console.WriteLine();
+
+    // (4) BT1: lich su cham cua SV001
+    Console.WriteLine("(4) BT1 - GetSubmissionHistory");
+    var history = await grading.GetSubmissionHistoryAsync(
+        new HistoryRequest { StudentId = "SV001" }, deadline: DateTime.UtcNow.AddSeconds(3));
+    Console.WriteLine($"    {history.StudentId}: {history.Records.Count} lan cham");
+    foreach (var record in history.Records)
+        Console.WriteLine($"    - bai {record.SubmissionId} (bai tap {record.AssignmentId}): {record.Score} diem luc {record.GradedAt}");
+    await PrintHistoryErrorAsync();
 }
 catch (RpcException ex)
 {
@@ -60,6 +70,19 @@ return 0;
 
 static void PrintSize(string label, int json, int proto) =>
     Console.WriteLine($"    {label,-8} : JSON {json,3} | Protobuf {proto,3}  ({100.0 * proto / json:0}%)");
+
+// student_id rong: dich vu cham phai bao InvalidArgument
+async Task PrintHistoryErrorAsync()
+{
+    try
+    {
+        await grading.GetSubmissionHistoryAsync(new HistoryRequest(), deadline: DateTime.UtcNow.AddSeconds(3));
+    }
+    catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+    {
+        Console.WriteLine($"    student_id rong -> Loi RPC: {ex.StatusCode} - {ex.Status.Detail}");
+    }
+}
 
 // API co the chua chay: bao ro roi lam tiep phan con lai
 async Task CallRestAsync()

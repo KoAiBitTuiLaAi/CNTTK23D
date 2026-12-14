@@ -14,6 +14,8 @@ builder.Services.AddSingleton(provider =>
 
 var app = builder.Build();
 
+var lastSubmissionId = 1000;    // ma bai nop tang dan 1001, 1002, ...
+
 app.MapGet("/", () =>
     $"Submission.GrpcApi dang chay. POST /api/submissions -> gRPC {gradingUrl}");
 
@@ -23,7 +25,17 @@ app.MapPost("/api/submissions", async (
     GradingService.GradingServiceClient gradingClient,
     CancellationToken cancellationToken) =>
 {
-    var submission = new StoredSubmission(1001, request.AssignmentId, request.StudentId, request.AnswerText);
+    // Kiem tra o cua truoc: thieu truong thi tra 400, khong goi gRPC.
+    // Chuoi Protobuf khong nhan null, gan null se nem ArgumentNullException -> 500.
+    var errors = new Dictionary<string, string[]>();
+    if (request.AssignmentId <= 0) errors["assignmentId"] = ["assignmentId phai lon hon 0."];
+    if (string.IsNullOrWhiteSpace(request.StudentId)) errors["studentId"] = ["Thieu studentId."];
+    if (request.AnswerText is null) errors["answerText"] = ["Thieu answerText."];
+    if (errors.Count > 0)
+        return Results.ValidationProblem(errors, title: "Bai nop khong hop le");
+
+    var submission = new StoredSubmission(Interlocked.Increment(ref lastSubmissionId),
+        request.AssignmentId, request.StudentId!, request.AnswerText!);
 
     try
     {
@@ -52,8 +64,8 @@ app.MapPost("/api/submissions", async (
 
 app.Run();
 
-// JSON vao tu may khach
-record SubmitAssignmentRequest(int AssignmentId, string StudentId, string AnswerText);
+// JSON vao tu may khach: truong nao cung co the thieu nen kieu chuoi la string?
+record SubmitAssignmentRequest(int AssignmentId, string? StudentId, string? AnswerText);
 
 // Bai nop ben trong API
 record StoredSubmission(int SubmissionId, int AssignmentId, string StudentId, string AnswerText);

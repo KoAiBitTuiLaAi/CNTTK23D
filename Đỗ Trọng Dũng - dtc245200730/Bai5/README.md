@@ -9,6 +9,24 @@ Thư mục `Bai5` gồm hai solution:
 | `CalcGrpc` | `CalcGrpcService`, `CalcGrpcClient` | 5200 (gRPC) | Ví dụ cơ bản: viết `.proto`, sinh mã, gọi unary và server streaming, xử lý lỗi |
 | `GrpcSubmissionSystem` | `Grading.GrpcService`, `Submission.GrpcApi`, `Submission.GrpcClient` | 5101 (gRPC), 5000 (REST) | EduSubmit: REST nhận bài ở cửa trước, gọi dịch vụ chấm bằng gRPC ở phía sau |
 
+```text
+Bai5/
+├── README.md                        (nhật ký – file này)
+├── docs/bai5.md                     (tóm tắt tiến trình theo commit)
+├── anh/                             (ảnh chụp kết quả từng bước)
+├── CalcGrpc/
+│   └── src/
+│       ├── CalcGrpcService/         Protos/calculator.proto, Services/CalculatorService.cs, Program.cs
+│       └── CalcGrpcClient/          Program.cs
+└── GrpcSubmissionSystem/
+    ├── requests.http                (10 ca REST ở cổng 5000)
+    ├── kiem-tra-requests.ps1        (chạy lại các ca đó bằng curl, in mã thật)
+    └── src/
+        ├── Grading.GrpcService/     Protos/grading.proto, Services/GradingService.cs, Services/GradeStore.cs
+        ├── Submission.GrpcApi/      Program.cs (REST vào, gRPC ra)
+        └── Submission.GrpcClient/   Program.cs (gọi gRPC trực tiếp, đo byte, BT1)
+```
+
 ### Cách chạy
 
 ```powershell
@@ -19,6 +37,9 @@ dotnet run --project src/CalcGrpcClient -- http://localhost:5200
 # EduSubmit: 3 cửa sổ, đứng trong Bai5/GrpcSubmissionSystem
 dotnet run --project src/Grading.GrpcService --urls http://localhost:5101    # cửa sổ 1: dịch vụ chấm (gRPC)
 dotnet run --project src/Submission.GrpcApi --urls http://localhost:5000     # cửa sổ 2: API nộp bài (REST)
+dotnet run --project src/Submission.GrpcClient -- http://localhost:5101       # cửa sổ 3: gọi gRPC trực tiếp, đo byte, BT1
+.\kiem-tra-requests.ps1                                                      # 9 ca REST; tắt cửa sổ 1 rồi thêm -TatCham cho ca 503
+# hoặc gửi tay một bài nộp:
 Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/submissions -ContentType "application/json" -Body '{"assignmentId":1,"studentId":"SV001","answerText":"gRPC dung hop dong .proto de tao client stub va server stub."}'
 ```
 
@@ -383,3 +404,97 @@ int requestProto = request.CalculateSize() + 5;      // 5 byte khung gRPC: 1 c�
 Giải thích: JSON gửi lại cả tên `"submissionId"`, `"assignmentId"`, `"studentId"`, `"answerText"` cùng dấu ngoặc trong mỗi gói, Protobuf chỉ gửi số thứ tự trường (1 byte) và giá trị. Phần câu trả lời 60 ký tự thì hai bên tốn như nhau, nên thông điệp càng nhiều trường ngắn thì Protobuf càng lợi, càng nhiều chữ dài thì khoảng cách càng hẹp.
 
 Đây chỉ là **kích thước nội dung**, chưa tính header HTTP, và gọn hơn không có nghĩa là luôn nhanh hơn. Theo số đo trong slide, 100 lần gọi trên cùng một máy thì tổng byte còn 81% nhưng thời gian gRPC không tốt hơn REST. Lợi thế tốc độ chỉ rõ khi đi qua mạng thật, gọi song song nhiều, hoặc dùng streaming. Em chưa tự đo phần 100 lần này.
+
+### Bước 8: BT1 `GetSubmissionHistory`, sửa lỗi thiếu `answerText`, `requests.http` và phá thử
+
+#### BT1 – `GetSubmissionHistory`
+
+![edu-buoc8-bt1](anh/edu-buoc8-bt1.png)
+
+```proto
+rpc GetSubmissionHistory (HistoryRequest) returns (HistoryReply);
+
+message HistoryRequest { string student_id = 1; }
+message HistoryReply   { string student_id = 1; repeated GradeRecord records = 2; }
+message GradeRecord    { int32 submission_id = 1; int32 assignment_id = 2; string student_id = 3;
+                         int32 score = 4; string feedback = 5; string graded_at = 6; }
+```
+
+```csharp
+if (string.IsNullOrWhiteSpace(request.StudentId))
+    throw new RpcException(new Status(StatusCode.InvalidArgument, "Thieu student_id."));
+var reply = new HistoryReply { StudentId = request.StudentId };
+reply.Records.AddRange(store.History(request.StudentId));
+```
+
+Thấy: SV001 có 2 lần chấm; `student_id` rỗng thì nhận `InvalidArgument - Thieu student_id.`. Giải thích: hai lần chấm trong ảnh là một lần gọi gRPC trực tiếp (máy khách tự đặt mã 1001) và một lần đi qua REST (API cấp mã, bắt đầu từ 1001), nên trùng mã; các bài nộp qua API thì mã tăng dần 1001, 1002, 1003 (xem ảnh `requests.http` bên dưới). Đối tượng `GradingService` được tạo mới cho từng lời gọi nên không tự giữ lịch sử được, phải đưa dữ liệu ra `GradeStore` đăng ký `Singleton`. Nhiều lời gọi chạy cùng lúc nên dùng `ConcurrentQueue`. Dữ liệu nằm trong bộ nhớ, tắt dịch vụ là mất.
+
+#### Sửa lỗi thật của code giáo trình: thiếu `answerText`
+
+Gửi `{"assignmentId":1,"studentId":"SV001"}` vào code của bước 7:
+
+```text
+System.ArgumentNullException: Value cannot be null. (Parameter 'value')
+   at Google.Protobuf.ProtoPreconditions.CheckNotNull[T](T value, String name)
+   at EduSubmit.Grpc.GradeSubmissionRequest.set_AnswerText(String value)
+=> HTTP 500
+```
+
+Chuỗi trong Protobuf không nhận `null` (không có giá trị thì phải là chuỗi rỗng), còn `System.Text.Json` lại gán `null` cho trường thiếu. Em chọn trả **400** thay vì `?? ""`, vì thiếu câu trả lời là lỗi của người gửi, nếu đổi ngầm thành chuỗi rỗng thì sinh viên nhận 3 điểm mà không biết mình gửi thiếu:
+
+```csharp
+if (request.AssignmentId <= 0) errors["assignmentId"] = ["assignmentId phai lon hon 0."];
+if (string.IsNullOrWhiteSpace(request.StudentId)) errors["studentId"] = ["Thieu studentId."];
+if (request.AnswerText is null) errors["answerText"] = ["Thieu answerText."];
+if (errors.Count > 0) return Results.ValidationProblem(errors, title: "Bai nop khong hop le");
+```
+
+#### `requests.http` – 10 ca REST
+
+![edu-buoc8-requests](anh/edu-buoc8-requests.png)
+
+`kiem-tra-requests.ps1` gửi lại các ca đó bằng curl và so mã thật với mã mong đợi:
+
+| # | Ca | Mong đợi | Thật |
+|---|---|---|---|
+| 1 | `GET /` | 200 | 200 `Submission.GrpcApi dang chay. POST /api/submissions -> gRPC http://localhost:5101` |
+| 2 | Nộp bài đúng, 60 ký tự | 200 | 200, `score` 8, mã 1001 |
+| 3 | Câu trả lời `"ok"` | 200 | 200, `score` 3, mã 1002 |
+| 4 | Câu trả lời từ 80 ký tự | 200 | 200, `score` 10, mã 1003 |
+| 5 | Thiếu `answerText` | 400 | 400 `Thieu answerText.` |
+| 6 | Thiếu `studentId` | 400 | 400 `Thieu studentId.` |
+| 7 | JSON hỏng | 400 | 400 |
+| 8 | Thiếu `Content-Type` | 415 | 415 |
+| 9 | `GET /api/submissions` | 405 | 405 |
+| 10 | Tắt dịch vụ chấm rồi nộp bài | 503 | 503 `Dich vu cham bai khong phan hoi` |
+
+Cửa sổ 1 chỉ in 3 dòng `[Grading]` cho ca 2, 3, 4: các ca sai bị chặn ngay ở API, không tốn lời gọi nội bộ. Stack trace ở cửa sổ 2 là của ca 7 và 8, do chạy ở môi trường Development.
+
+#### Phá thử: tắt dịch vụ chấm
+
+![edu-buoc8-tatcham](anh/edu-buoc8-tatcham.png)
+
+#### Bảng phá thử EduSubmit gRPC
+
+| Thao tác | Dự đoán | Kết quả thật | Giải thích |
+|---|---|---|---|
+| Tắt cửa sổ 1 rồi nộp bài | 503 `Unavailable` | 503, nhưng lần đầu là **`DeadlineExceeded`** sau 3,1 giây, lần hai mới là `Unavailable: Error connecting to subchannel.` sau 1,1 giây | Trên Windows, thử nối tới cổng `localhost` đang đóng mất vài giây mới bị từ chối, lâu hơn deadline 3 giây. Lần sau kênh đã biết kết nối hỏng nên báo nhanh hơn. Cả hai đều là `RpcException` nên đều thành 503 |
+| Bật lại dịch vụ chấm, nộp ngay | 200 | **503** ở lần đầu, khoảng 3 giây sau thì 200 | Sau khi nối hỏng, kênh chờ một lúc rồi mới thử lại. Không cần khởi động lại API |
+| Đổi `GradingUrl` thành cổng 5999 | 503 | 503 `gRPC DeadlineExceeded` | Với API, sai địa chỉ và dịch vụ tắt trông giống nhau |
+| JSON thiếu `answerText` (code giáo trình) | 400 | **500** `ArgumentNullException` | Chuỗi Protobuf không nhận `null`. Đã sửa thành 400 |
+| Gọi `http://localhost:5101/` bằng HTTP/1.1 như trình duyệt | 400 | 400 `An HTTP/1.x request was sent to an HTTP/2 only endpoint.` | Dịch vụ nội bộ không phục vụ trình duyệt |
+| Xóa khối `Kestrel` của `Grading.GrpcService` | 503 | 503 `gRPC Internal … HTTP_1_1_REQUIRED` | Thiếu `Http2`. Dịch vụ vẫn chạy, chỉ là hai bên nói khác giao thức |
+| Đổi thành `GrpcServices="Server"` trong API | Lỗi build | `CS0426: The type name 'GradingServiceClient' does not exist in the type 'GradingService'` | `Server` chỉ sinh lớp cơ sở để kế thừa, không sinh lớp để gọi |
+
+#### Trả lời ba câu hỏi đầu giờ
+
+1. **Gọi hàm ở máy khác vẫn chỉ một dòng?** Được: `await client.GradeSubmissionAsync(req, deadline: …)`. Nhưng phải bọc `try/catch (RpcException)` và đặt deadline, vì mạng và dịch vụ kia có thể hỏng còn hàm cục bộ thì không.
+2. **Vì sao trình duyệt không gọi thẳng dịch vụ chấm?** Cổng 5101 chỉ nói HTTP/2 và Protobuf nên trình duyệt nhận 400. Quan trọng hơn, đó là API nội bộ: kiểm tra dữ liệu và chuyển lỗi thành mã HTTP dễ hiểu là việc của API ở cửa trước.
+3. **JSON hay Protobuf nhỏ hơn?** Protobuf, 79 so với 134 byte cho một yêu cầu (nhỏ hơn 41%), vì không gửi tên trường.
+
+#### Bài tập cuối chương
+
+| Bài | Trạng thái |
+|---|---|
+| BT1 `GetSubmissionHistory` (bắt buộc) | Đã làm |
+| BT2 `WatchSubmissions`, BT3 đo 100 lần, BT4 `notification.proto` | Chưa làm |

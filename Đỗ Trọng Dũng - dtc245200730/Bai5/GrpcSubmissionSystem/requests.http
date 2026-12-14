@@ -1,0 +1,57 @@
+@host = http://localhost:5000
+
+# Cần chạy trước: Grading.GrpcService (5101) và Submission.GrpcApi (5000).
+# REST Client không gửi được gRPC nên tệp này chỉ thử phần REST ở cổng 5000.
+
+### 1. Kiểm tra dịch vụ → 200 "Submission.GrpcApi dang chay..."
+GET {{host}}/
+
+### 2. Nộp bài đúng, 60 ký tự → 200, score 8, grader "Grading.GrpcService"
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "studentId": "SV001", "answerText": "gRPC dung hop dong .proto de tao client stub va server stub." }
+
+### 3. Câu trả lời ngắn → 200, score 3
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "studentId": "SV001", "answerText": "ok" }
+
+### 4. Câu trả lời dài từ 80 ký tự → 200, score 10
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 2, "studentId": "SV002", "answerText": "REST dung o cua truoc cho nguoi dung, gRPC lo loi goi noi bo giua cac dich vu trong he thong." }
+
+### 5. Thiếu answerText → 400 "Thieu answerText." (code giáo trình trả 500)
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "studentId": "SV001" }
+
+### 6. Thiếu studentId → 400 "Thieu studentId."
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "answerText": "ok" }
+
+### 7. JSON hỏng → 400
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "studentId": 
+
+### 8. Thiếu Content-Type → 415
+POST {{host}}/api/submissions
+
+{ "assignmentId": 1, "studentId": "SV001", "answerText": "ok" }
+
+### 9. GET /api/submissions → 405 (chỉ ánh xạ POST)
+GET {{host}}/api/submissions
+
+### 10. Tắt cửa sổ Grading.GrpcService rồi gửi lại → 503 "Dich vu cham bai khong phan hoi"
+POST {{host}}/api/submissions
+Content-Type: application/json
+
+{ "assignmentId": 1, "studentId": "SV001", "answerText": "gRPC dung hop dong .proto de tao client stub va server stub." }
