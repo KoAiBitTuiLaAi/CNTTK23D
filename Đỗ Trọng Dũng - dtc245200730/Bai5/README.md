@@ -154,3 +154,41 @@ Add bi huy -> Loi RPC: Cancelled - Call canceled by the client.
 ```
 
 Thấy: ba lỗi, ba mã khác nhau. Cửa sổ máy chủ chỉ ghi log cho `InvalidArgument`; hai lỗi sau không để lại dấu vết gì ở máy chủ. Giải thích: chia cho 0 là lỗi **nghiệp vụ** do máy chủ ném, mã và thông điệp đến máy khách nguyên vẹn. Deadline đã qua và token đã hủy thì máy khách dừng ngay, chưa kịp gửi đi. Deadline là "tôi chỉ chờ đến lúc này", hủy là "tôi không cần kết quả nữa"; đặt cả hai thì điều kiện nào đến trước thắng.
+
+### Bước 8: server streaming, luyện tập A/B và phá thử
+
+![calc-buoc8-streaming](anh/calc-buoc8-streaming.png)
+
+```csharp
+// Máy chủ: ghi từng dòng vào responseStream
+await responseStream.WriteAsync(new TableRow { Step = i, Line = $"{request.Number} x {i} = {request.Number * i}" });
+await Task.Delay(Math.Max(0, request.DelayMs), context.CancellationToken);
+
+// Máy khách: đọc đến khi máy chủ kết thúc luồng
+await foreach (var row in call.ResponseStream.ReadAllAsync()) Console.WriteLine(row.Line);
+```
+
+| Lời gọi | Kết quả thật |
+|---|---|
+| Bảng 7, mỗi dòng cách 200 ms | Nhận đủ 10 dòng, lần lượt |
+| Bảng 9, deadline 700 ms | Nhận 4 dòng rồi `DeadlineExceeded` |
+| Luyện tập A: `Sqrt(16)`, `Sqrt(-4)` | `4`; `InvalidArgument - So am khong co can bac hai.` |
+| Luyện tập B: `Countdown(5)`, deadline 2,5 giây | Nhận 3 phần tử 5, 4, 3 rồi `DeadlineExceeded` |
+
+Thấy: cửa sổ máy chủ in `[Server] da gui dong 4 cua bang 9` rồi dừng hẳn, kèm log `Service method 'MultiplicationTable' canceled`. Giải thích: dòng 1 gửi ở 0 ms, dòng 4 ở khoảng 600 ms, dòng 5 phải đợi đến 800 ms nên bị deadline 700 ms cắt. Deadline đi kèm lời gọi sang máy chủ, hết hạn thì `context.CancellationToken` báo hủy và `Task.Delay` dừng, nên máy chủ không làm việc thừa. Lỗi đến **giữa** luồng nhưng 4 dòng đã nhận vẫn dùng được, vì vậy `try/catch` phải bọc cả vòng `await foreach`.
+
+#### Bảng phá thử CalcGrpc
+
+| Thao tác | Dự đoán | Kết quả thật | Giải thích |
+|---|---|---|---|
+| Gọi `http://localhost:5200/` bằng HTTP/1.1 như trình duyệt | Không hiện "dang chay" | 400 `An HTTP/1.x request was sent to an HTTP/2 only endpoint.` | Kestrel bị ép chỉ nói HTTP/2 |
+| Xóa khối `Kestrel` trong `appsettings.json` | Máy khách lỗi kết nối | `Internal` … `HTTP_1_1_REQUIRED` | Không có TLS nên Kestrel mặc định dùng HTTP/1.1, máy khách gRPC lại nói HTTP/2 |
+| Tắt máy chủ rồi chạy máy khách | Mọi lời gọi báo `Unavailable` | `Unavailable - Error connecting to subchannel.`; riêng ca deadline quá khứ và ca hủy vẫn báo `DeadlineExceeded`, `Cancelled` | Hai ca đó máy khách tự dừng trước khi kết nối nên không biết máy chủ tắt |
+| `.proto` máy khách đổi **số**: `a = 2; b = 1` | `Subtract` và `Divide` sai | `Subtract(10, 3) = -7`, `Divide(100, 4) = 0.04`, và `Divide(10, 0) = 0` **không báo lỗi** | Trên dây chỉ có số thứ tự nên máy chủ hiểu ngược `a`, `b`. Không có lỗi nào báo ra, kể cả phép chia cho 0 cũng thành `0 / 10` |
+| `.proto` máy khách đổi **tên**: `so_thu_nhat = 1; so_thu_hai = 2` | Vẫn đúng | `Subtract(10, 3) = 7`, `Divide(100, 4) = 25` | Tên trường không đi trên dây |
+| `MultiplicationTable` với `Number = 10` | `InvalidArgument` | `InvalidArgument`, 0 dòng, `So phai tu 1 den 9.` | Máy chủ kiểm tra dữ liệu trước khi ghi dòng đầu tiên |
+| Đổi `rpc Add` thành `rpc Cong` | Lỗi build | `CS0115: no suitable method found to override` | Lệch hợp đồng lộ ra lúc biên dịch |
+| Máy chủ chưa `override` `Sqrt` | `Unimplemented` | `Unimplemented`, phần mô tả rỗng | Lớp cơ sở sinh sẵn một bản ném `Unimplemented` |
+| Máy chủ ném `Exception` thường thay cho `RpcException` | Máy khách vẫn thấy thông điệp | `Unknown - Exception was thrown by handler.` | gRPC giấu chi tiết lỗi lạ để không lộ thông tin nội bộ. Lỗi nghiệp vụ phải ném `RpcException` |
+
+Bài học lớn nhất là dòng đổi số thứ tự: sai mà im lặng. Hợp đồng đã phát hành thì không đổi số, không đổi kiểu; cần thêm thì thêm trường mới với số mới.

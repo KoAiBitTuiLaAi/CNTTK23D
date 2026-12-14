@@ -30,6 +30,23 @@ using var cts = new CancellationTokenSource();
 cts.Cancel();
 await CallAsync("Add bi huy", () => client.AddAsync(
     new CalcRequest { A = 3, B = 4 }, cancellationToken: cts.Token));
+Console.WriteLine();
+
+// 5. Server streaming: mot yeu cau, doc nhieu dong
+await StreamAsync("Bang cuu chuong 7",
+    client.MultiplicationTable(new TableRequest { Number = 7, DelayMs = 200 }), row => row.Line);
+await StreamAsync("Bang 9, deadline 700 ms, moi dong 200 ms",
+    client.MultiplicationTable(new TableRequest { Number = 9, DelayMs = 200 },
+        deadline: DateTime.UtcNow.AddMilliseconds(700)), row => row.Line);
+await StreamAsync("Bang 10 (ngoai 1..9)",
+    client.MultiplicationTable(new TableRequest { Number = 10 }), row => row.Line);
+
+// 6. Luyen tap A va B
+await CallAsync("Sqrt(16)", () => client.SqrtAsync(new SqrtRequest { Value = 16 }));
+await CallAsync("Sqrt(-4)", () => client.SqrtAsync(new SqrtRequest { Value = -4 }));
+await StreamAsync("Countdown(5), deadline 2,5 giay",
+    client.Countdown(new CountdownRequest { From = 5 }, deadline: DateTime.UtcNow.AddSeconds(2.5)),
+    tick => tick.Value.ToString());
 
 // Moi loi goi qua mang deu co the hong, nen boc chung mot cho: in ket qua hoac ma loi gRPC
 static async Task CallAsync(string label, Func<AsyncUnaryCall<CalcReply>> call)
@@ -42,5 +59,25 @@ static async Task CallAsync(string label, Func<AsyncUnaryCall<CalcReply>> call)
     catch (RpcException ex)
     {
         Console.WriteLine($"{label} -> Loi RPC: {ex.StatusCode} - {ex.Status.Detail}");
+    }
+}
+
+// Loi co the den GIUA luong: cac dong da nhan truoc do van dung duoc
+static async Task StreamAsync<T>(string label, AsyncServerStreamingCall<T> streamingCall, Func<T, string> format)
+{
+    Console.WriteLine(label);
+    var count = 0;
+    using (streamingCall)
+    {
+        try
+        {
+            await foreach (var item in streamingCall.ResponseStream.ReadAllAsync())
+                Console.WriteLine($"   nhan dong {++count}: {format(item)}");
+            Console.WriteLine($"   -> ket thuc luong, nhan {count} dong");
+        }
+        catch (RpcException ex)
+        {
+            Console.WriteLine($"   -> Loi RPC: {ex.StatusCode} sau {count} dong {ex.Status.Detail}");
+        }
     }
 }
