@@ -276,3 +276,16 @@ public sealed class GradingService : EduSubmit.Grpc.GradingService.GradingServic
 | còn lại | 3 |
 
 Thấy: dịch vụ nghe ở `http://localhost:5101`; gọi kiểu trình duyệt thì nhận 400 vì cổng này chỉ nói HTTP/2. Giải thích: lớp của em trùng tên với lớp sinh từ `.proto` nên phải ghi đủ namespace `EduSubmit.Grpc.GradingService.GradingServiceBase`. `Trim()` trước khi đếm để khoảng trắng ở hai đầu không được tính điểm. `appsettings.json` có khối `Kestrel` → `Http2` như CalcGrpc.
+
+### Bước 4: `Submission.GrpcApi` tạo kênh và đăng ký client gRPC vào DI
+
+![edu-buoc4-api](anh/edu-buoc4-api.png)
+
+```csharp
+var gradingUrl = builder.Configuration["GradingUrl"] ?? "http://localhost:5101";
+builder.Services.AddSingleton(_ => GrpcChannel.ForAddress(gradingUrl));
+builder.Services.AddSingleton(provider =>
+    new GradingService.GradingServiceClient(provider.GetRequiredService<GrpcChannel>()));
+```
+
+Thấy: `GET http://localhost:5000/` trả 200 dù dịch vụ chấm **chưa chạy**. Giải thích: kênh là `Singleton` vì nó giữ kết nối HTTP/2 dùng chung cho mọi yêu cầu, tạo lại mỗi lần thì phải bắt tay lại từ đầu. Kênh chỉ kết nối khi có lời gọi gRPC đầu tiên nên API khởi động không phụ thuộc dịch vụ chấm. `appsettings.json` của API **không** có khối `Kestrel` → `Http2`, vì cổng 5000 phải phục vụ HTTP/1.1 cho trình duyệt và REST Client.
