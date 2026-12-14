@@ -9,6 +9,19 @@ Thư mục `Bai5` gồm hai solution:
 | `CalcGrpc` | `CalcGrpcService`, `CalcGrpcClient` | 5200 (gRPC) | Ví dụ cơ bản: viết `.proto`, sinh mã, gọi unary và server streaming, xử lý lỗi |
 | `GrpcSubmissionSystem` | `Grading.GrpcService`, `Submission.GrpcApi`, `Submission.GrpcClient` | 5101 (gRPC), 5000 (REST) | EduSubmit: REST nhận bài ở cửa trước, gọi dịch vụ chấm bằng gRPC ở phía sau |
 
+### Cách chạy
+
+```powershell
+# CalcGrpc: 2 cửa sổ, đứng trong Bai5/CalcGrpc
+dotnet run --project src/CalcGrpcService --urls http://localhost:5200
+dotnet run --project src/CalcGrpcClient -- http://localhost:5200
+
+# EduSubmit: 3 cửa sổ, đứng trong Bai5/GrpcSubmissionSystem
+dotnet run --project src/Grading.GrpcService --urls http://localhost:5101    # cửa sổ 1: dịch vụ chấm (gRPC)
+dotnet run --project src/Submission.GrpcApi --urls http://localhost:5000     # cửa sổ 2: API nộp bài (REST)
+Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/submissions -ContentType "application/json" -Body '{"assignmentId":1,"studentId":"SV001","answerText":"gRPC dung hop dong .proto de tao client stub va server stub."}'
+```
+
 ---
 
 ## Phần 1 – CalcGrpc
@@ -318,3 +331,27 @@ app.MapPost("/api/submissions", async (SubmitAssignmentRequest request,
 | 4. API → máy khách | `GradeSubmissionReply` → `SubmissionResult` → JSON | Tự viết, `Results.Ok` ghi JSON |
 
 Giải thích: API tách hai kiểu dữ liệu, record C# cho bên ngoài và thông điệp Protobuf cho bên trong, nên đổi hợp đồng nội bộ không làm vỡ máy khách REST. `cancellationToken` là `HttpContext.RequestAborted`: người dùng đóng trang thì lời gọi gRPC bị hủy theo. `RpcException` đổi thành 503 vì lỗi nằm ở dịch vụ phía sau, không phải do người gửi (400) hay do mã của API (500). Mã bài nộp tạm cố định 1001 như giáo trình, bước 8 sẽ cho tăng dần.
+
+### Bước 6: chạy thật ba cửa sổ, quan sát lời gọi nội bộ
+
+![edu-buoc6-bacuaso](anh/edu-buoc6-bacuaso.png)
+
+| Câu trả lời gửi lên | Điểm | Cửa sổ 1 in ra |
+|---|---|---|
+| 60 ký tự (câu mẫu) | 8 | `[Grading] cham bai 1001 cua SV001: 8 diem` |
+| `"ok"` | 3 | `[Grading] cham bai 1001 cua SV001: 3 diem` |
+| 80 chữ `a` | 10 | `[Grading] cham bai 1001 cua SV002: 10 diem` |
+
+Thấy: cửa sổ 3 chỉ gửi và nhận JSON, không biết gì về gRPC. Hai bằng chứng cho thấy lời gọi nội bộ đã diễn ra: trường `grader` là `Grading.GrpcService`, và cửa sổ 1 in dòng `[Grading]`. Cửa sổ 2 không in gì vì API chỉ chuyển tiếp.
+
+#### API bên ngoài và API bên trong
+
+| | `Submission.GrpcApi` (bên ngoài) | `Grading.GrpcService` (bên trong) |
+|---|---|---|
+| Ai gọi | Trình duyệt, điện thoại, REST Client | Chỉ các dịch vụ trong hệ thống |
+| Giao thức, định dạng | HTTP/1.1, JSON người đọc được | HTTP/2, Protobuf nhị phân |
+| Hợp đồng | URI và mã HTTP | `grading.proto`, kiểm tra lúc biên dịch |
+| Ưu tiên | Dễ gọi, dễ thử, tương thích | Gọn, kiểu chặt, có deadline và streaming |
+| Nếu hỏng | Trả 503 rõ lý do | Không lộ lỗi ra ngoài |
+
+Trình duyệt không gọi thẳng dịch vụ chấm vì nó không nói được gRPC qua HTTP/2 kiểu này (nhận 400), và cũng không nên: nếu lộ cổng 5101 thì ai cũng tự chấm điểm được mà không qua bước kiểm tra của API.
