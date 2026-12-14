@@ -95,3 +95,18 @@ error CS0115: 'CalculatorService.Add(CalcRequest, ServerCallContext)': no suitab
 ```
 
 Thấy: hợp đồng và mã lệch nhau thì **không build được**, đổi lại `Add` thì hết lỗi. Giải thích: `override` buộc chữ ký phải khớp với lớp sinh từ `.proto`, nên lỗi lộ ra lúc biên dịch chứ không phải lúc chạy như JSON. Hàm gRPC luôn trả `Task<T>`; phép cộng không cần chờ gì nên bọc kết quả bằng `Task.FromResult`. Riêng `Divide` phải tự kiểm tra `B == 0`, vì `double` chia 0 trong C# ra `Infinity` chứ không ném lỗi. Ném `RpcException` kèm `StatusCode` thì máy khách nhận nguyên mã và thông điệp.
+
+### Bước 5: `Program.cs` hai dòng gRPC và khai báo HTTP/2 cho Kestrel
+
+![calc-buoc5-maychu](anh/calc-buoc5-maychu.png)
+
+```csharp
+builder.Services.AddGrpc();                 // đăng ký phần lõi gRPC
+app.MapGrpcService<CalculatorService>();    // gắn dịch vụ vào tuyến /calc.Calculator/*
+```
+
+```json
+"Kestrel": { "EndpointDefaults": { "Protocols": "Http2" } }
+```
+
+Thấy: máy chủ nghe ở `http://localhost:5200`; gọi `GET /` bằng HTTP/1.1 (giống trình duyệt) thì nhận **400** kèm thông báo máy chủ chỉ nói HTTP/2. Giải thích: gRPC cần HTTP/2. Với `https://` hai bên tự thỏa thuận phiên bản qua TLS, còn chạy `http://` thì không có bước đó nên phải ép Kestrel dùng `Http2`. Đổi lại, cổng này không phục vụ trình duyệt nữa, đúng với vai trò API nội bộ.
