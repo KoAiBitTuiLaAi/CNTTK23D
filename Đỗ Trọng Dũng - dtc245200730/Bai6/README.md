@@ -78,3 +78,11 @@ Host khởi động `QueueWorker` qua `AddHostedService`, hủy `stoppingToken` 
 
 `AsyncEventingBasicConsumer` đăng ký qua `BasicConsumeAsync`. RabbitMQ gọi `ReceivedAsync` khi có việc. Worker đọc JSON trực tiếp trong callback, xử lý xong mới xác nhận. `autoAck: false` giữ thông điệp ở Unacked cho đến lúc có xác nhận.
 
+
+### Bước 7: ack, nack và prefetch
+
+Worker đặt prefetch bằng 1. Khi đang làm một việc, worker phải xác nhận việc đó trước khi nhận thêm. Chạy hai worker với tên khác nhau để quan sát chúng chia việc.
+
+- Thành công: `BasicAckAsync`, RabbitMQ bỏ thông điệp khỏi hàng đợi.
+- Lỗi tạm: gửi `1 tam-thoi`. Lần nhận đầu worker gửi nack với `requeue: true`. Khi nhận lại có cờ `Redelivered`, worker xử lý và ack.
+- JSON hỏng: gửi `hong`. Worker gửi nack với `requeue: false` để thông điệp hỏng không quay lại hàng đợi.

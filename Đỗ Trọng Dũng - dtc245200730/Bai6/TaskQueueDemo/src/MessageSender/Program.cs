@@ -19,6 +19,15 @@ await channel.QueueDeclareAsync(
     autoDelete: false,
     arguments: null);
 
+if (args is ["hong"])
+{
+    await channel.BasicPublishAsync(exchange: string.Empty, routingKey: QueueNames.TaskQueue,
+        mandatory: false, basicProperties: new BasicProperties { ContentType = "application/json" },
+        body: "{ day-khong-phai-json"u8.ToArray());
+    Console.WriteLine("Da gui 1 thong diep hong de thu nhanh nack.");
+    return;
+}
+
 // Doi so: <so viec> [ten viec]
 var count = args.Length > 0 && int.TryParse(args[0], out var n) ? n : 5;
 var taskName = args.Length > 1 ? args[1] : "Cham bai";
