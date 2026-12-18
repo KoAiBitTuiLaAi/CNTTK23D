@@ -71,3 +71,10 @@ demo.task.queue  5  0  true
 Thấy: gửi 5 việc khi **chưa có bên nhận**, mỗi thông điệp 107 byte, tab Queues hiện `demo.task.queue` Ready = 5, Unacked = 0. Giải thích: connection là một đường dây TCP tới broker (đắt, mở một lần), channel là cuộc hội thoại trên đường dây đó (rẻ). `QueueDeclareAsync` là idempotent nên bên gửi hay bên nhận chạy trước đều được. Gửi qua default exchange `""` với `routingKey` = tên hàng đợi là gửi thẳng vào một hàng đợi. `Persistent = true` ghi thông điệp xuống đĩa. Gửi xong là thoát, không chờ ai xử lý: đây là "put không chặn", việc nằm chờ trong hàng đợi.
 
 ### Bước 5: Worker Service – Host quản lý vòng đời, connection là singleton
+
+Host khởi động `QueueWorker` qua `AddHostedService`, hủy `stoppingToken` khi dừng. Receiver dùng một connection do DI quản lý và một channel của riêng worker. Worker chạy nền, không mở cổng HTTP.
+
+### Bước 6: nhận việc trong `BackgroundService`
+
+`AsyncEventingBasicConsumer` đăng ký qua `BasicConsumeAsync`. RabbitMQ gọi `ReceivedAsync` khi có việc. Worker đọc JSON trực tiếp trong callback, xử lý xong mới xác nhận. `autoAck: false` giữ thông điệp ở Unacked cho đến lúc có xác nhận.
+
