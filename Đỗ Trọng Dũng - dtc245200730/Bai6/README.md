@@ -29,7 +29,7 @@ Thấy: dịch vụ `rabbitmq-server` đang `active`, plugin `rabbitmq_managemen
 
 ### Bước 2: solution ba project, bên nhận tạo bằng mẫu `worker`
 
-![tq-buoc2-solution](anh/tq-buoc2-solution.png)
+Ảnh chụp bổ sung: `tq-buoc2-solution.png`.
 
 ```powershell
 dotnet new sln -n TaskQueueDemo --format slnx
@@ -47,7 +47,7 @@ Thấy: 3 project, build 0 lỗi. Giải thích: `Messaging.Contracts` là thư 
 
 ### Bước 3: hợp đồng dùng chung – một hằng số tên hàng đợi, một record thông điệp
 
-![tq-buoc3-hopdong](anh/tq-buoc3-hopdong.png)
+Ảnh chụp bổ sung: `tq-buoc3-hopdong.png`.
 
 ```csharp
 public static class QueueNames { public const string TaskQueue = "demo.task.queue"; }
@@ -58,7 +58,7 @@ Giải thích: hai bên không gọi nhau trực tiếp, điểm hẹn duy nhấ
 
 ### Bước 4: `MessageSender` – connection, channel, khai báo hàng đợi, publish
 
-![tq-buoc4-sender](anh/tq-buoc4-sender.png)
+Ảnh chụp bổ sung: `tq-buoc4-sender.png`.
 
 ```text
 [09:05:08.394] Da gui TASK-0005: Cham bai 5 (107 byte)
@@ -68,7 +68,7 @@ rabbitmqctl list_queues name messages_ready messages_unacknowledged durable
 demo.task.queue  5  0  true
 ```
 
-Thấy: gửi 5 việc khi **chưa có bên nhận**, mỗi thông điệp 107 byte, tab Queues hiện `demo.task.queue` Ready = 5, Unacked = 0. Giải thích: connection là một đường dây TCP tới broker (đắt, mở một lần), channel là cuộc hội thoại trên đường dây đó (rẻ). `QueueDeclareAsync` là idempotent nên bên gửi hay bên nhận chạy trước đều được. Gửi qua default exchange `""` với `routingKey` = tên hàng đợi là gửi thẳng vào một hàng đợi. `Persistent = true` ghi thông điệp xuống đĩa. Gửi xong là thoát, không chờ ai xử lý: đây là "put không chặn", việc nằm chờ trong hàng đợi.
+Thấy: gửi 5 việc khi **chưa có bên nhận**, thông điệp trong log mẫu dài 107 byte, tab Queues hiện `demo.task.queue` Ready = 5, Unacked = 0. Giải thích: connection là một đường dây TCP tới broker (đắt, mở một lần), channel là cuộc hội thoại trên đường dây đó (rẻ). `QueueDeclareAsync` là idempotent nên bên gửi hay bên nhận chạy trước đều được. Gửi qua default exchange `""` với `routingKey` = tên hàng đợi là gửi thẳng vào một hàng đợi. `Persistent = true` ghi thông điệp xuống đĩa. Gửi xong là thoát, không chờ ai xử lý: đây là "put không chặn", việc nằm chờ trong hàng đợi.
 
 ### Bước 5: Worker Service – Host quản lý vòng đời, connection là singleton
 
@@ -91,7 +91,7 @@ Worker đặt prefetch bằng 1. Khi đang làm một việc, worker phải xác
 
 Cấu hình mặc định trong `TaskProcessor/appsettings.json`. Có thể đặt `RabbitMQ__HostName` hoặc `RabbitMQ__VirtualHost` trong môi trường. Mỗi worker giữ một connection và một channel, có tự phục hồi sau khi đã kết nối thành công. Dừng bằng Ctrl+C để đóng channel và trả việc chưa xác nhận về hàng đợi.
 
-Chạy từ thư mục `Bai6/TaskQueueDemo`:
+Chạy từ thư mục `Bai6/TaskQueueDemo`.
 
 ```powershell
 dotnet run --project src/MessageSender -- 5
@@ -103,3 +103,84 @@ dotnet run --project src/MessageSender -- 3 gap 3
 ```
 
 Ở bài luyện tập, việc ưu tiên 3 dùng thời gian xử lý 1 giây. Khi dừng worker, log ghi số việc xong và số lần nack.
+
+
+### Kết quả chạy TaskQueueDemo
+
+Gửi 5 việc khi chưa có worker: `Ready=5`, `Unacked=0`. W1 xử lý các việc 2, 3, 5 và W2 xử lý các việc 1, 4 trong lần chạy này. Sau đó gửi thêm một việc lỗi tạm, một thông điệp hỏng và ba việc ưu tiên 3. Log ghi 9 việc hoàn thành, một lần giao lại và một lần từ chối thông điệp hỏng. Hàng đợi cuối buổi có `Ready=0`, `Unacked=0`.
+
+| Thao tác | Dự đoán | Kết quả chạy | Giải thích |
+|---|---|---|---|
+| Đổi sang `autoAck: true`, tắt worker giữa lúc làm | Broker bỏ việc ngay khi giao | Trước và sau khi tắt đều `Ready=0, Unacked=0`. Log có nhận việc nhưng chưa có dòng xong | Broker đã tự xác nhận trước khi worker hoàn tất |
+| Bỏ lệnh `BasicAckAsync` trong bản thử, tắt worker sau khi làm | Việc còn Unacked đến lúc ngắt kết nối | `Ready=0, Unacked=1` đổi thành `Ready=1, Unacked=0` | Kết nối đóng thì RabbitMQ trả việc chưa xác nhận về hàng đợi |
+| Đổi tên queue phía worker thành `demo.task.queue.sai` | Việc chờ ở queue cũ, worker nghe queue rỗng | Queue đúng `Ready=1`; queue sai `Ready=0`, có 1 consumer | Khai báo một tên mới tạo một hàng đợi riêng |
+| Khai báo lại queue cũ với `durable: false` | Broker từ chối vì thuộc tính khác | `406 PRECONDITION_FAILED`; việc vẫn ở queue cũ, `Ready=1` | Khai báo lại cùng tên phải dùng các thuộc tính tương thích |
+
+Bốn ca trên dùng bản sao tạm của worker trong một virtual host thử nghiệm.
+
+## Phần 2 – EduSubmit xếp hàng chấm bài
+
+### Bước 1–3. Solution, hợp đồng và API
+
+`AsyncQueueSubmissionSystem.slnx` chứa thư viện hợp đồng, Web API và chương trình chấm bài. `POST /api/submissions` kiểm tra MSSV, mã bài tập và `priority` (từ 1 đến 3). API cấp mã, gửi `GradingJobMessage` vào `edusubmit.grading.jobs`, đợi RabbitMQ xác nhận đã nhận thông điệp rồi trả `202 Accepted` với `Location` và `statusUrl`. Mỗi lần POST mở một connection và một channel cho lần gửi đó.
+
+### Bước 4–6. Worker chấm điểm và GET trạng thái
+
+`Grading.Worker` nghe cùng queue, prefetch 1, chấm mô phỏng 2 giây. Điểm dựa trên độ dài câu trả lời (mốc 12, 40 và 80 ký tự). Sau khi chấm, worker xác nhận và in `Da cham submission`. `GET /api/submissions/{id}` đọc trạng thái lưu trong bộ nhớ của API. Theo luồng một chiều của giáo trình, kết quả chấm chỉ xuất hiện ở log worker. GET vẫn trả `Processing` đến khi API dừng, lúc đó bộ nhớ trạng thái được xóa.
+
+Chạy từ thư mục `Bai6/AsyncQueueSubmissionSystem`.
+
+```powershell
+dotnet build
+dotnet run --project src/Submission.Api
+# Một terminal riêng sau khi đã thử nộp khi worker tắt
+dotnet run --project src/Grading.Worker
+```
+
+Gửi các ca từ `../requests.http`. Chạy ca có tên `submitDefault` trước khi hỏi trạng thái. API mặc định tại `http://localhost:5000`. Trang RabbitMQ Queues tại `http://localhost:15672/#/queues`. Mỗi terminal có thể đặt `WORKER_NAME` và `GRADING_DELAY_SECONDS` riêng.
+
+### Bước 7. Chạy thử và phá thử
+
+Các thông tin bên dưới ghi từ lượt chạy trên Windows với broker RabbitMQ trong Ubuntu WSL. Các mã bài bắt đầu lại từ 1001 mỗi lần khởi động API. Kết quả trạng thái hàng đợi đọc bằng `rabbitmqctl list_queues`.
+
+| Ca chạy đúng | Thao tác | Kết quả | Ảnh |
+|---|---|---|---|
+| CD1 | Để worker tắt, nộp 4 bài 1001–1004 | Cả 4 lượt trả 202 (64–165 ms). `Ready=4, Unacked=0`. GET bài 1001 trả 200/Processing | Cần chụp `CD1.png` |
+| CD2 | Bật worker và đợi chấm 4 bài | Log chấm đủ 1001–1004, bài 1002 hiện `priority=3`. Hàng đợi về `Ready=0, Unacked=0` | Cần chụp `CD2.png` |
+
+| Ca | Thao tác | Dự đoán | Kết quả và giải thích | Ảnh |
+|---|---|---|---|---|
+| PT1 | Để worker chạy, POST thiếu `answerText` ở cuối buổi | HTTP 202, worker báo lỗi, giữ 1 việc Unacked | HTTP 202, bài #1020. Worker báo thiếu `AnswerText` và giữ việc chưa ack. `Ready=0, Unacked=1` | Cần chụp `PT1.png` |
+| PT2 | Chạy `rabbitmqctl stop_app`, POST một bài, rồi `rabbitmqctl start_app` | HTTP 500 vì broker không nhận thông điệp | HTTP 500 với `BrokerUnreachableException` (37 ms), API ghi lỗi kết nối. Broker hoạt động lại sau ca thử | Cần chụp `PT2.png` |
+| PT3 | Đặt `GRADING_DELAY_SECONDS=30`, nộp bài, tắt W1 khi đang chấm, sau đó bật W2 | `Unacked=1` về `Ready=1`, W2 nhận lại và chấm | #1005 có `Ready=0, Unacked=1` khi W1 giữ. Khi W1 tắt thì `Ready=1, Unacked=0`. W2 in `GIAO LAI`, chấm xong đưa hai số về 0 | Cần chụp `PT3a.png` và `PT3b.png` |
+| PT4 | Tắt worker, nộp 3 bài rồi bật lại | API nhận cả 3 bài, hàng đợi từ Ready 3 về 0 khi worker chấm | #1006–#1008 đều trả 202 (57–62 ms), `Ready=3, Unacked=0`. Worker chấm đủ 3 bài và `Ready=0, Unacked=0` | Cần chụp `PT4a.png` và `PT4b.png` |
+
+JSON hỏng và `priority=9` trả 400 trước khi gửi vào queue. GET mã 999999 trả 404. Chạy PT1 trên queue thử riêng và thực hiện sau cùng. Việc thiếu `AnswerText` được giữ lại có chủ đích để quan sát lỗi theo đề bài. Do prefetch bằng 1, worker đang giữ việc lỗi sẽ không nhận thêm việc.
+
+### Bước 8. Trả lời ba câu hỏi và bài nâng cao
+
+1. **Máy khách phải chờ bao lâu?** Với cuộc gọi gRPC đồng bộ ở Bài 5, máy khách chờ khoảng thời gian chấm 2 giây cộng thêm thời gian gọi. Ở Bài 6, lượt POST hợp lệ trong lần thử trả 202 trong 48–165 ms. API chờ xác nhận gửi từ RabbitMQ. Hai giây chấm vẫn diễn ra ở tiến trình nền.
+2. **Worker tắt trong lúc sinh viên nộp bài thì sao?** Nếu RabbitMQ vẫn hoạt động, API có thể chấp nhận bài và broker giữ thông điệp bền trên queue bền. Khi worker khởi động lại, RabbitMQ giao những việc có trạng thái Ready. Nếu RabbitMQ tắt, ca PT2 cho thấy API không thể nhận bài và trả 500.
+3. **Ba worker chấm mười bài thế nào?** Mỗi lần giao, broker chọn một consumer. Prefetch 1 giúp từng worker chỉ giữ một bài chưa xác nhận. Nếu worker chết trước khi ack, bài có thể được giao lại. Tác vụ có tác dụng phụ trong hệ thống thật cần chống xử lý trùng theo mã bài.
+
+Luồng xử lý gồm năm bước.
+
+1. Máy khách POST bài nộp vào `Submission.Api`.
+2. API cấp mã, tạo thông điệp JSON và publish qua default exchange với routing key bằng tên queue.
+3. RabbitMQ nhận việc, API trả 202 kèm URL trạng thái.
+4. RabbitMQ chuyển một việc từ Ready sang Unacked khi giao cho `Grading.Worker`.
+5. Worker chấm rồi ack. RabbitMQ bỏ việc khỏi hàng đợi.
+
+**BT2.** Ba worker chấm 10 bài trong 8,27 giây tính từ lúc bắt đầu khởi động worker đầu tiên. Mỗi mã xuất hiện đúng một lần trong log chấm.
+
+| Worker | Mã bài chấm | Số lượng |
+|---|---|---:|
+| W1 | 1009, 1012, 1015, 1018 | 4 |
+| W2 | 1010, 1013, 1016 | 3 |
+| W3 | 1011, 1014, 1017 | 3 |
+
+**BT3.** Ca PT3 kiểm tra việc RabbitMQ giao lại bài khi worker đang chấm bị tắt trước khi ack.
+
+**BT4.** Nếu một `Notification.Worker` cùng nghe queue chấm, nó sẽ cạnh tranh nhận thông điệp với `Grading.Worker`. Bài do worker thông báo nhận và ack sẽ rời queue, nên worker chấm không còn nhận được bài đó. Giữ queue chấm riêng. Sau khi chấm, phát sự kiện `SubmissionGraded` qua exchange `fanout`, rồi nối mỗi dịch vụ quan tâm với một queue riêng.
+
+**Tài liệu kỹ thuật.** [RabbitMQ .NET Client API Guide](https://www.rabbitmq.com/client-libraries/dotnet-api-guide).
