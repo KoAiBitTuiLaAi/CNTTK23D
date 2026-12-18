@@ -12,6 +12,7 @@ builder.Services.AddSingleton<IConnection>(_ =>
     var factory = new ConnectionFactory
     {
         HostName = builder.Configuration["RabbitMQ:HostName"] ?? "localhost",
+        VirtualHost = builder.Configuration["RabbitMQ:VirtualHost"] ?? "/",
         AutomaticRecoveryEnabled = true,
         NetworkRecoveryInterval = TimeSpan.FromSeconds(10),
         ClientProvidedName = "TaskProcessor " + (builder.Configuration["Worker:Name"] ?? "W1")

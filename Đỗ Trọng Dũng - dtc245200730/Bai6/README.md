@@ -86,3 +86,20 @@ Worker đặt prefetch bằng 1. Khi đang làm một việc, worker phải xác
 - Thành công: `BasicAckAsync`, RabbitMQ bỏ thông điệp khỏi hàng đợi.
 - Lỗi tạm: gửi `1 tam-thoi`. Lần nhận đầu worker gửi nack với `requeue: true`. Khi nhận lại có cờ `Redelivered`, worker xử lý và ack.
 - JSON hỏng: gửi `hong`. Worker gửi nack với `requeue: false` để thông điệp hỏng không quay lại hàng đợi.
+
+### Bước 8: cấu hình và vòng đời
+
+Cấu hình mặc định trong `TaskProcessor/appsettings.json`. Có thể đặt `RabbitMQ__HostName` hoặc `RabbitMQ__VirtualHost` trong môi trường. Mỗi worker giữ một connection và một channel, có tự phục hồi sau khi đã kết nối thành công. Dừng bằng Ctrl+C để đóng channel và trả việc chưa xác nhận về hàng đợi.
+
+Chạy từ thư mục `Bai6/TaskQueueDemo`:
+
+```powershell
+dotnet run --project src/MessageSender -- 5
+dotnet run --project src/TaskProcessor                             # Cửa sổ W1
+dotnet run --project src/TaskProcessor -- --Worker:Name=W2         # Cửa sổ W2
+dotnet run --project src/MessageSender -- 1 tam-thoi
+dotnet run --project src/MessageSender -- hong
+dotnet run --project src/MessageSender -- 3 gap 3
+```
+
+Ở bài luyện tập, việc ưu tiên 3 dùng thời gian xử lý 1 giây. Khi dừng worker, log ghi số việc xong và số lần nack.
