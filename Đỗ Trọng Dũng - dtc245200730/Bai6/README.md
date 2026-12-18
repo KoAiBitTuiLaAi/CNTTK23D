@@ -28,3 +28,21 @@ wsl -d Ubuntu -u root -- systemctl start rabbitmq-server    # tắt: systemctl s
 Thấy: dịch vụ `rabbitmq-server` đang `active`, plugin `rabbitmq_management` đã bật, Windows nghe ở cổng 5672 (AMQP) và 15672 (trang quản trị); đăng nhập `guest / guest` thấy tab Overview, chưa có hàng đợi nào. Giải thích: RabbitMQ là **broker** (bưu điện) đứng giữa bên gửi và bên nhận. WSL 2 tự chuyển cổng của Ubuntu ra `localhost` của Windows nên ứng dụng .NET chạy trên Windows nối `localhost:5672` như khi dùng Docker.
 
 ### Bước 2: solution ba project, bên nhận tạo bằng mẫu `worker`
+
+![tq-buoc2-solution](anh/tq-buoc2-solution.png)
+
+```powershell
+dotnet new sln -n TaskQueueDemo --format slnx
+dotnet new classlib -n Messaging.Contracts -o src/Messaging.Contracts
+dotnet new console -n MessageSender -o src/MessageSender
+dotnet new worker -n TaskProcessor -o src/TaskProcessor
+dotnet sln add src/Messaging.Contracts src/MessageSender src/TaskProcessor
+dotnet add src/MessageSender reference src/Messaging.Contracts
+dotnet add src/TaskProcessor reference src/Messaging.Contracts
+dotnet add src/MessageSender package RabbitMQ.Client --version 7.2.2
+dotnet add src/TaskProcessor package RabbitMQ.Client --version 7.2.2
+```
+
+Thấy: 3 project, build 0 lỗi. Giải thích: `Messaging.Contracts` là thư viện hợp đồng dùng chung (giống tệp `.proto` ở Bài 5), `MessageSender` là bên gửi (console), `TaskProcessor` là bên nhận tạo bằng mẫu `worker` (Worker Service: chạy nền lâu dài, không có cổng HTTP). Cả hai bên cùng tham chiếu hợp đồng và cùng dùng gói `RabbitMQ.Client` 7.2.2.
+
+### Bước 3: hợp đồng dùng chung – một hằng số tên hàng đợi, một record thông điệp
