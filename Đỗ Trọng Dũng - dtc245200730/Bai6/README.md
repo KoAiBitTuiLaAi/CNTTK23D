@@ -46,3 +46,14 @@ dotnet add src/TaskProcessor package RabbitMQ.Client --version 7.2.2
 Thấy: 3 project, build 0 lỗi. Giải thích: `Messaging.Contracts` là thư viện hợp đồng dùng chung (giống tệp `.proto` ở Bài 5), `MessageSender` là bên gửi (console), `TaskProcessor` là bên nhận tạo bằng mẫu `worker` (Worker Service: chạy nền lâu dài, không có cổng HTTP). Cả hai bên cùng tham chiếu hợp đồng và cùng dùng gói `RabbitMQ.Client` 7.2.2.
 
 ### Bước 3: hợp đồng dùng chung – một hằng số tên hàng đợi, một record thông điệp
+
+![tq-buoc3-hopdong](anh/tq-buoc3-hopdong.png)
+
+```csharp
+public static class QueueNames { public const string TaskQueue = "demo.task.queue"; }
+public sealed record TaskMessage(string TaskId, string TaskName, int Priority, DateTimeOffset CreatedAt);
+```
+
+Giải thích: hai bên không gọi nhau trực tiếp, điểm hẹn duy nhất là **tên hàng đợi** và **hình dạng thông điệp**. Gõ sai tên hàng đợi không báo lỗi gì (khai báo một tên lạ là tạo hàng đợi mới), nên tên được đặt thành hằng số để trình biên dịch bắt lỗi gõ sai.
+
+### Bước 4: `MessageSender` – connection, channel, khai báo hàng đợi, publish
