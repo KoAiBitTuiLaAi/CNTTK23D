@@ -57,3 +57,17 @@ public sealed record TaskMessage(string TaskId, string TaskName, int Priority, D
 Giải thích: hai bên không gọi nhau trực tiếp, điểm hẹn duy nhất là **tên hàng đợi** và **hình dạng thông điệp**. Gõ sai tên hàng đợi không báo lỗi gì (khai báo một tên lạ là tạo hàng đợi mới), nên tên được đặt thành hằng số để trình biên dịch bắt lỗi gõ sai.
 
 ### Bước 4: `MessageSender` – connection, channel, khai báo hàng đợi, publish
+
+![tq-buoc4-sender](anh/tq-buoc4-sender.png)
+
+```text
+[09:05:08.394] Da gui TASK-0005: Cham bai 5 (107 byte)
+Xong. Da dua 5 cong viec vao 'demo.task.queue' tai localhost. Khong cho ai xu ly!
+
+rabbitmqctl list_queues name messages_ready messages_unacknowledged durable
+demo.task.queue  5  0  true
+```
+
+Thấy: gửi 5 việc khi **chưa có bên nhận**, mỗi thông điệp 107 byte, tab Queues hiện `demo.task.queue` Ready = 5, Unacked = 0. Giải thích: connection là một đường dây TCP tới broker (đắt, mở một lần), channel là cuộc hội thoại trên đường dây đó (rẻ). `QueueDeclareAsync` là idempotent nên bên gửi hay bên nhận chạy trước đều được. Gửi qua default exchange `""` với `routingKey` = tên hàng đợi là gửi thẳng vào một hàng đợi. `Persistent = true` ghi thông điệp xuống đĩa. Gửi xong là thoát, không chờ ai xử lý: đây là "put không chặn", việc nằm chờ trong hàng đợi.
+
+### Bước 5: Worker Service – Host quản lý vòng đời, connection là singleton
